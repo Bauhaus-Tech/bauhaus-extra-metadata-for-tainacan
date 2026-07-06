@@ -1,0 +1,34 @@
+name: bfct-plugin-check
+
+services:
+  db:
+    image: mariadb:11
+    environment:
+      MARIADB_ROOT_PASSWORD: root
+      MARIADB_DATABASE: wordpress
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  wpcli:
+    image: wordpress:cli-php8.3
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: root
+      WORDPRESS_DB_PASSWORD: root
+      WORDPRESS_DB_NAME: wordpress
+      # www-data (uid 33) has no home dir; give wp-cli a writable cache.
+      HOME: /tmp
+      WP_CLI_CACHE_DIR: /tmp/wp-cli-cache
+    volumes:
+      # The plugin source, mounted at the slug WordPress.org will use.
+      - ${PLUGIN_DIR}:/var/www/html/wp-content/plugins/bauhaus-extra-metadata-for-tainacan:ro
+    # Keep the container alive so we can exec wp-cli commands against it.
+    # Runs as root (default for this image's shell) + --allow-root in the
+    # script, so the throwaway /var/www/html is fully writable.
+    entrypoint: ["tail", "-f", "/dev/null"]

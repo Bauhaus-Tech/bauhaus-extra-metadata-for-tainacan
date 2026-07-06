@@ -1,0 +1,15 @@
+/**
+ * Styles for the HTML metadata type input.
+ *
+ * Kept minimal: TinyMCE brings its own chrome. These rules only tidy the
+ * plain-textarea fallback used when the WordPress editor is unavailable.
+ */
+.bauhaus-formatted-text-metadatum__textarea--fallback {
+	width: 100%;
+	min-height: 8em;
+	font-family: monospace;
+	padding: 0.5em;
+	border: 1px solid #dbdbdb;
+	border-radius: 4px;
+	box-sizing: border-box;
+}

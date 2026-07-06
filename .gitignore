@@ -1,0 +1,22 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# Dependencies
+node_modules/
+/vendor/
+
+# Build artifacts
+/build/
+*.zip
+*.log
+
+# PHPUnit
+/.phpunit.cache/
+.phpunit.result.cache
+
+# Local SVN credentials (never commit)
+.env.svn

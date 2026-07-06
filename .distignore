@@ -1,0 +1,22 @@
+# Files that must NOT ship in the WordPress.org distribution (SVN trunk / zip).
+# readme.txt is the canonical readme on WP.org; README.md is GitHub-only.
+# This is consumed by the 10up deploy action (rsync --exclude-from) and mirrors
+# what bin/build-zip.sh ships.
+
+/.git
+/.github
+/.gitignore
+/.distignore
+/.wordpress-org
+/README.md
+/bin
+/docs
+/tests
+/build
+/vendor
+/composer.json
+/composer.lock
+/phpunit.xml.dist
+/.phpunit.cache
+.phpunit.result.cache
+*.zip
