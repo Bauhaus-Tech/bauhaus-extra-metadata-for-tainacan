@@ -45,6 +45,12 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 	/**
 	 * {@inheritDoc}
 	 *
+	 * Includes values from trashed items (their postmeta survives), so a trashed
+	 * item's number is treated as in use and not reused — only permanent deletion
+	 * frees it. Note: this scans all values for the metadatum, so the gap-filling
+	 * strategy is O(n) per assignment (O(n^2) across a large bulk import); the
+	 * increment strategy avoids the scan via the high-water counter.
+	 *
 	 * @param int              $metadatum_id Metadatum ID.
 	 * @param Sequence_Options $options      Configuration.
 	 * @return int[]

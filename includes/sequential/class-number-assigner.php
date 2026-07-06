@@ -62,6 +62,15 @@ class Number_Assigner {
 	private $assigning = false;
 
 	/**
+	 * Per-request cache of a collection's Sequential ID metadata, keyed by
+	 * collection id. Avoids re-querying metadata definitions on every item save
+	 * (e.g. once per row during a bulk import).
+	 *
+	 * @var array<string,\Tainacan\Entities\Metadatum[]>
+	 */
+	private $collection_cache = array();
+
+	/**
 	 * @param Sequence_Store $store Storage/locking gateway.
 	 */
 	public function __construct( Sequence_Store $store ) {
@@ -107,30 +116,75 @@ class Number_Assigner {
 			return;
 		}
 
-		// fetch_by_collection() returns an array of Metadatum objects (mirrors
-		// Item_Metadata::fetch()). posts_per_page => -1 ensures all metadata.
-		$metadata = \Tainacan\Repositories\Metadata::get_instance()->fetch_by_collection(
-			$collection,
-			array( 'posts_per_page' => -1 )
-		);
-		if ( ! is_array( $metadata ) ) {
+		$sequential = $this->sequential_metadata( $collection );
+		if ( empty( $sequential ) ) {
 			return;
 		}
 
 		$this->assigning = true;
 		try {
-			foreach ( $metadata as $metadatum ) {
-				if ( ! ( $metadatum instanceof \Tainacan\Entities\Metadatum ) ) {
-					continue;
+			foreach ( $sequential as $metadatum ) {
+				try {
+					$options = Sequence_Options::from_array( $metadatum->get_metadata_type_options() );
+					$this->assign( $item_id, (int) $metadatum->get_id(), $options );
+				} catch ( \Throwable $e ) {
+					// A sequence failure must never break the item save; the item
+					// keeps no value and will be retried on its next save (the
+					// idempotency check only skips items that already have one).
+					$this->log( 'assignment failed for metadatum ' . $metadatum->get_id() . ': ' . $e->getMessage() );
 				}
-				if ( self::METADATA_TYPE !== $metadatum->get_metadata_type() ) {
-					continue;
-				}
-				$options = Sequence_Options::from_array( $metadatum->get_metadata_type_options() );
-				$this->assign( $item_id, (int) $metadatum->get_id(), $options );
 			}
 		} finally {
 			$this->assigning = false;
+		}
+	}
+
+	/**
+	 * The collection's Sequential ID metadata, cached per request.
+	 *
+	 * An explicit post_status is passed so fetch_by_collection() does not apply
+	 * its capability-based private-status filtering — the metadatum must be found
+	 * regardless of who (or what background process) is saving the item.
+	 *
+	 * @param \Tainacan\Entities\Collection $collection Collection.
+	 * @return \Tainacan\Entities\Metadatum[]
+	 */
+	private function sequential_metadata( $collection ) {
+		$key = (string) $collection->get_id();
+		if ( isset( $this->collection_cache[ $key ] ) ) {
+			return $this->collection_cache[ $key ];
+		}
+
+		$metadata = \Tainacan\Repositories\Metadata::get_instance()->fetch_by_collection(
+			$collection,
+			array(
+				'posts_per_page' => -1,
+				'post_status'    => array( 'publish', 'private' ),
+			)
+		);
+
+		$sequential = array();
+		if ( is_array( $metadata ) ) {
+			foreach ( $metadata as $metadatum ) {
+				if ( $metadatum instanceof \Tainacan\Entities\Metadatum && self::METADATA_TYPE === $metadatum->get_metadata_type() ) {
+					$sequential[] = $metadatum;
+				}
+			}
+		}
+
+		$this->collection_cache[ $key ] = $sequential;
+		return $sequential;
+	}
+
+	/**
+	 * Logs a message when WP_DEBUG is on.
+	 *
+	 * @param string $message Message.
+	 * @return void
+	 */
+	private function log( $message ) {
+		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
+			error_log( '[bauhaus-extra-metadata][sequential-id] ' . $message ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 		}
 	}
 
