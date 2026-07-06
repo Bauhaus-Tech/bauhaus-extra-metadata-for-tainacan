@@ -1,0 +1,153 @@
+<?php
+/**
+ * Database-backed Sequence_Store: item-metadata values live in postmeta (keyed
+ * by the metadatum id), the high-water counter lives in an option, and mutual
+ * exclusion uses MySQL advisory locks (GET_LOCK / RELEASE_LOCK).
+ *
+ * @package Bauhaus\ExtraMetadataForTainacan
+ */
+
+namespace Bauhaus\ExtraMetadataForTainacan\Sequential;
+
+defined( 'ABSPATH' ) || die( 'No script kiddies please!' );
+
+/**
+ * Real Sequence_Store implementation.
+ */
+class Wpdb_Sequence_Store implements Sequence_Store {
+
+	/**
+	 * Seconds to wait for the advisory lock before proceeding best-effort.
+	 *
+	 * @var int
+	 */
+	const LOCK_TIMEOUT = 10;
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @param int $item_id      Item post ID.
+	 * @param int $metadatum_id Metadatum ID.
+	 * @return bool
+	 */
+	public function already_assigned( $item_id, $metadatum_id ) {
+		global $wpdb;
+		$value = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT meta_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s LIMIT 1",
+				(int) $item_id,
+				(string) $metadatum_id
+			)
+		);
+		return null !== $value && '' !== $value;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @param int              $metadatum_id Metadatum ID.
+	 * @param Sequence_Options $options      Configuration.
+	 * @return int[]
+	 */
+	public function used_numbers( $metadatum_id, Sequence_Options $options ) {
+		global $wpdb;
+		$values = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT meta_value FROM {$wpdb->postmeta} WHERE meta_key = %s",
+				(string) $metadatum_id
+			)
+		);
+
+		$numbers = array();
+		foreach ( $values as $value ) {
+			$number = Sequence_Format::parse( $value, $options );
+			if ( null !== $number ) {
+				$numbers[ $number ] = true;
+			}
+		}
+		return array_keys( $numbers );
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @param int $metadatum_id Metadatum ID.
+	 * @return int|null
+	 */
+	public function read_high_water( $metadatum_id ) {
+		$value = get_option( $this->high_water_key( $metadatum_id ), false );
+		return false === $value || '' === $value ? null : (int) $value;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @param int $metadatum_id Metadatum ID.
+	 * @param int $value        High-water value.
+	 * @return void
+	 */
+	public function write_high_water( $metadatum_id, $value ) {
+		update_option( $this->high_water_key( $metadatum_id ), (int) $value, false );
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * Persists through Tainacan's Item_Metadata repository so the value is stored
+	 * and validated the same way as any other metadata value.
+	 *
+	 * @param int    $item_id      Item post ID.
+	 * @param int    $metadatum_id Metadatum ID.
+	 * @param string $value        Composed value.
+	 * @return void
+	 */
+	public function assign( $item_id, $metadatum_id, $value ) {
+		$item      = \Tainacan\Repositories\Items::get_instance()->fetch( (int) $item_id );
+		$metadatum = \Tainacan\Repositories\Metadata::get_instance()->fetch( (int) $metadatum_id );
+
+		if ( ! ( $item instanceof \Tainacan\Entities\Item ) || ! ( $metadatum instanceof \Tainacan\Entities\Metadatum ) ) {
+			return;
+		}
+
+		$item_metadata = new \Tainacan\Entities\Item_Metadata_Entity( $item, $metadatum );
+		$item_metadata->set_value( $value );
+
+		if ( $item_metadata->validate() ) {
+			\Tainacan\Repositories\Item_Metadata::get_instance()->insert( $item_metadata );
+		}
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * Uses a MySQL advisory lock. If the lock cannot be acquired within the
+	 * timeout the callback still runs (best-effort) rather than failing the item
+	 * save; collisions under such contention are made unlikely by the idempotency
+	 * check inside the callback.
+	 *
+	 * @param string   $key      Lock name.
+	 * @param callable $callback Critical section.
+	 * @return mixed
+	 */
+	public function run_locked( $key, callable $callback ) {
+		global $wpdb;
+		$name = substr( 'bemft_' . $key, 0, 64 );
+
+		$wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $name, self::LOCK_TIMEOUT ) );
+		try {
+			return $callback();
+		} finally {
+			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) );
+		}
+	}
+
+	/**
+	 * Option name for a metadatum's high-water counter.
+	 *
+	 * @param int $metadatum_id Metadatum ID.
+	 * @return string
+	 */
+	private function high_water_key( $metadatum_id ) {
+		return 'bemft_seqid_hw_' . (int) $metadatum_id;
+	}
+}
