@@ -176,6 +176,28 @@ class Number_Assigner {
 	}
 
 	/**
+	 * Computes the number that would be assigned next, without assigning it.
+	 *
+	 * Read-only and lock-free — used for the UI preview, which is explicitly a
+	 * best-effort suggestion that may change when the item is actually saved.
+	 *
+	 * @param int              $metadatum_id Metadatum ID.
+	 * @param Sequence_Options $options      Sequence configuration.
+	 * @return int
+	 */
+	public function preview( $metadatum_id, Sequence_Options $options ) {
+		$strategy = Numbering_Strategy_Factory::for_options( $options );
+
+		if ( $options->fills_gaps() ) {
+			$state = new Array_Sequence_State( $this->store->used_numbers( $metadatum_id, $options ), 0 );
+		} else {
+			$state = new Array_Sequence_State( array(), $this->high_water( $metadatum_id, $options ) );
+		}
+
+		return $strategy->next( $options, $state );
+	}
+
+	/**
 	 * Reads the high-water mark, seeding it from existing values the first time
 	 * (so switching a metadatum to Sequential ID after values exist, or a lost
 	 * counter, does not collide with numbers already in use).

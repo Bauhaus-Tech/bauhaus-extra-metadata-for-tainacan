@@ -34,3 +34,57 @@ msgstr ""
 #: includes/metadata-types/class-formatted-text.php
 msgid "Formatted list item"
 msgstr ""
+
+#. Metadata type display name.
+#: includes/metadata-types/class-sequential-id.php
+msgid "Sequential ID"
+msgstr ""
+
+#. Metadata type description.
+#: includes/metadata-types/class-sequential-id.php
+msgid "An automatic, read-only identifier that counts up for each item, with an optional prefix/suffix and fixed number of digits."
+msgstr ""
+
+#: includes/metadata-types/class-sequential-id.php
+msgid "Prefix"
+msgstr ""
+
+#: includes/metadata-types/class-sequential-id.php
+msgid "Text placed before the number, e.g. \"AB\"."
+msgstr ""
+
+#: includes/metadata-types/class-sequential-id.php
+msgid "Suffix"
+msgstr ""
+
+#: includes/metadata-types/class-sequential-id.php
+msgid "Text placed after the number, e.g. \"XZ\"."
+msgstr ""
+
+#: includes/metadata-types/class-sequential-id.php
+msgid "Number of digits"
+msgstr ""
+
+#: includes/metadata-types/class-sequential-id.php
+msgid "The number is zero-padded to this width (5 → 00001). Numbers larger than this are not truncated."
+msgstr ""
+
+#: includes/metadata-types/class-sequential-id.php
+msgid "Start number"
+msgstr ""
+
+#: includes/metadata-types/class-sequential-id.php
+msgid "The first number in the sequence."
+msgstr ""
+
+#: includes/metadata-types/class-sequential-id.php
+msgid "Numbering"
+msgstr ""
+
+#: includes/metadata-types/class-sequential-id.php
+msgid "Always increment never reuses a number, even after items are deleted. Fill gaps reuses the numbers of deleted items."
+msgstr ""
+
+#: includes/sequential/class-preview-endpoint.php
+msgid "Not a Sequential ID metadatum."
+msgstr ""

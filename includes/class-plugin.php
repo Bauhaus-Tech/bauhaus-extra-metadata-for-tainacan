@@ -10,6 +10,10 @@
 namespace Bauhaus\ExtraMetadataForTainacan;
 
 use Bauhaus\ExtraMetadataForTainacan\Metadata_Types\Formatted_Text;
+use Bauhaus\ExtraMetadataForTainacan\Metadata_Types\Sequential_Id;
+use Bauhaus\ExtraMetadataForTainacan\Sequential\Number_Assigner;
+use Bauhaus\ExtraMetadataForTainacan\Sequential\Wpdb_Sequence_Store;
+use Bauhaus\ExtraMetadataForTainacan\Sequential\Preview_Endpoint;
 
 defined( 'ABSPATH' ) || die( 'No script kiddies please!' );
 
@@ -66,6 +70,23 @@ class Plugin {
 
 		// Safety net so any leaked link token still renders as a real link.
 		Link_Encoder::register_shortcode();
+
+		// Sequential ID: assign numbers on item save and expose the preview endpoint.
+		$this->register_sequential_id();
+	}
+
+	/**
+	 * Wires the Sequential ID runtime: the number assigner (item-save hook) and
+	 * the next-number preview REST endpoint.
+	 *
+	 * @return void
+	 */
+	private function register_sequential_id() {
+		$assigner = new Number_Assigner( new Wpdb_Sequence_Store() );
+		$assigner->register();
+
+		$preview = new Preview_Endpoint( $assigner );
+		$preview->register();
 	}
 
 	/**
@@ -104,6 +125,16 @@ class Plugin {
 				BAUHAUS_EXTRA_METADATA_FOR_TAINACAN_URL . 'assets/js/formatted-text-metadata-type.js',
 				BAUHAUS_EXTRA_METADATA_FOR_TAINACAN_URL . 'assets/css/formatted-text-metadata-type.css',
 				true
+			)
+		);
+
+		$registry->add(
+			new Type_Registration(
+				Sequential_Id::class,
+				'bauhaus-extra-metadata-sequential-id',
+				BAUHAUS_EXTRA_METADATA_FOR_TAINACAN_URL . 'assets/js/sequential-id-metadata-type.js',
+				BAUHAUS_EXTRA_METADATA_FOR_TAINACAN_URL . 'assets/css/sequential-id-metadata-type.css',
+				false
 			)
 		);
 

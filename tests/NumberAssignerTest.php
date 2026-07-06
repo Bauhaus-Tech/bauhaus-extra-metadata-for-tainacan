@@ -110,4 +110,20 @@ class NumberAssignerTest extends TestCase {
 		$assigner->assign( 600, 55, $this->options() );
 		$this->assertSame( 1, $store->lock_calls );
 	}
+
+	public function test_preview_computes_without_assigning_or_persisting() {
+		$store          = new Fake_Sequence_Store();
+		$store->used[55] = array( 1, 4 );
+		$assigner = new Number_Assigner( $store );
+
+		$this->assertSame( 2, $assigner->preview( 55, $this->options( array( 'strategy' => 'gap' ) ) ) );
+		$this->assertSame( array(), $store->assigned, 'preview must not assign' );
+
+		$counter            = new Fake_Sequence_Store();
+		$counter->high_water[55] = 7;
+		$assigner2 = new Number_Assigner( $counter );
+
+		$this->assertSame( 8, $assigner2->preview( 55, $this->options() ) );
+		$this->assertSame( 7, $counter->high_water[55], 'preview must not advance the counter' );
+	}
 }
