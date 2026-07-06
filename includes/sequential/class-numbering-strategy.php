@@ -1,0 +1,28 @@
+<?php
+/**
+ * Strategy that decides the next number to assign in a sequence.
+ *
+ * This interface is the single seam between the plugin's two requirements:
+ * "always increment" (never reuse) and "fill gaps" (reuse freed numbers).
+ *
+ * @package Bauhaus\ExtraMetadataForTainacan
+ */
+
+namespace Bauhaus\ExtraMetadataForTainacan\Sequential;
+
+defined( 'ABSPATH' ) || die( 'No script kiddies please!' );
+
+/**
+ * Picks the next number for a sequence.
+ */
+interface Numbering_Strategy {
+
+	/**
+	 * Returns the next number to assign.
+	 *
+	 * @param Sequence_Options $options Configuration (provides the start number).
+	 * @param Sequence_State   $state   Current sequence state.
+	 * @return int
+	 */
+	public function next( Sequence_Options $options, Sequence_State $state );
+}
