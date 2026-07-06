@@ -8,7 +8,7 @@ Stable tag: 1.0.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Adds extra metadata types to Tainacan, starting with a Formatted Text type that supports bold, italic, lists and links.
+Adds extra metadata types to Tainacan: a Formatted Text type (bold, italic, lists, links) and a Sequential ID type for automatic item numbering.
 
 == Description ==
 
@@ -17,6 +17,8 @@ This add-on extends [Tainacan](https://tainacan.org/) with additional metadata t
 The first type it provides is a **Formatted Text metadata type**: a metadata field edited through a constrained rich-text (TinyMCE) editor offering exactly four kinds of formatting — **bold**, *italic*, ordered/unordered **lists**, and **links**. It is meant for descriptive fields that need light formatting without exposing curators to raw HTML or to the full power of a page editor.
 
 Links are the key reason this type exists. Tainacan's built-in *Text* and *Text area* metadata deliberately strip anchor (`<a>`) tags when a value is saved, so you cannot store a link with custom text. This type preserves links by storing them in a safe, sanitized form and restoring them when the value is displayed.
+
+It also provides a **Sequential ID metadata type**: a read-only, automatic identifier for cataloguing and auto-numbering items. You configure a prefix, suffix, number of digits, and a start number (e.g. `AB00001XZ`), and each new item receives the next number automatically. Two numbering strategies are offered: *always increment* (never reuses a number, even after deletions) and *fill gaps* (reuses the numbers freed by deleted items — so if `AB0001` and `AB0004` are in use, the next assigned is `AB0002`, then `AB0003`, then `AB0005`). Numbers are assigned server-side under a lock, so concurrent saves never collide, and re-saving or re-importing an item never changes its number.
 
 This is an independent add-on developed by Bauhaus Tech. It is **not affiliated with, endorsed by, or part of** the Tainacan project.
 
@@ -27,6 +29,8 @@ This is an independent add-on developed by Bauhaus Tech. It is **not affiliated 
 * Full link support with custom link text, including on multiple-value and imported metadata.
 * Server-side sanitization: stored and displayed values are always passed through a strict allowlist, so the field cannot be used to inject unsafe markup.
 * Graceful fallback to a plain text field if the WordPress editor is unavailable.
+* Sequential ID: automatic, read-only item numbering with a configurable prefix, suffix, digit count and start number.
+* Two numbering strategies — always increment (never reuse) or fill gaps (reuse freed numbers) — assigned concurrency-safely on save.
 
 == Installation ==
 
@@ -56,4 +60,4 @@ Yes. Map a column to a Formatted Text metadatum as usual. Formatting and links i
 == Changelog ==
 
 = 1.0.0 =
-* Initial release. Adds the Formatted Text metadata type with a constrained editor (bold, italic, lists, links) and full link support that survives Tainacan's metadata sanitization.
+* Initial release. Adds the Formatted Text metadata type with a constrained editor (bold, italic, lists, links) and full link support that survives Tainacan's metadata sanitization, and the Sequential ID metadata type for concurrency-safe automatic item numbering (prefix/suffix/digits/start, with increment or gap-filling strategies).
