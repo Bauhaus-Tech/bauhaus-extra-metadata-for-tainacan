@@ -42,6 +42,82 @@ On `plugins_loaded`, the plugin calls Tainacan's already-instantiated metadata t
 
 That script registers a Vue 3 component on `window.tainacan_extra_components`, which Tainacan registers before its admin app boots. No build step is required — the component is hand-written JS using a Vue template string (Tainacan ships the Vue runtime compiler).
 
+### Sequential ID
+
+A read-only, automatic identifier for cataloguing items, composed as prefix + zero-padded number + suffix (e.g. `AB00042XZ`). You configure the prefix, suffix, digit count, start number and numbering strategy; catalogers never type the value. Numbers are assigned server-side on the item's first real save, under a per-sequence advisory lock (concurrent saves never collide), and are sticky: re-saving or re-importing an item never changes its number.
+
+Two strategies are offered:
+
+- **Always increment** — the next number is always one past the highest ever issued. Deleted numbers are never reused.
+- **Fill gaps** — numbers freed by *permanently deleted* items go back into a free list and are reused smallest-first. This is the strategy detailed below.
+
+## Fill gaps: every scenario from day 1 onward
+
+This section answers "what exactly happens if…" for the fill-gaps strategy.
+
+### How the state works (one paragraph)
+
+For each fill-gaps metadatum the plugin keeps two pieces of state (WordPress options, not autoloaded):
+
+1. a **high-water mark** — the highest number ever handed out; and
+2. a **free list** — numbers freed by permanent deletions, sorted ascending, deduplicated, capped at 10,000 entries (smallest kept).
+
+Assigning a number means: pop the smallest entry from the free list, double-check it really is unused in the database (one indexed lookup), otherwise take high-water + 1. That check makes the system self-healing: even if the free list drifts from reality, a drifted entry is discarded instead of causing a duplicate. When a Tainacan item is permanently deleted, its number(s) are parsed back out and merged into the free list. The very first assignment (or preview) performs a one-time scan of existing values to derive both pieces of state — this is what makes pre-existing items and upgrades work.
+
+### Day 1 — enabled on an empty collection
+
+| Scenario | Outcome |
+|---|---|
+| First item is saved | One-time scan finds nothing; high-water is seeded just below the start number, so the item receives exactly the **start number** (e.g. `AB00001`). |
+| Preview endpoint called before anything is saved | Shows the start number. Previews never persist anything — they are best-effort suggestions. |
+| Abandoned auto-drafts / drafts that never get saved | Never consume a number. Trash and auto-draft statuses are skipped; the number is assigned on the first *real* save (publish/draft/private/pending/future). |
+| Item is saved twice, or re-imported | No change. Idempotent: only items with no value yet get one. |
+
+### Day 2 — normal operation
+
+| Scenario | Outcome |
+|---|---|
+| Items `AB00001`–`AB00010` exist; item #5 is permanently deleted | `5` enters the free list. Next saved item gets `AB00005`; the one after gets `AB00011` (fresh past the high-water mark). |
+| Items 2, 7 and 9 are deleted (in that order) | Free list `[2, 7, 9]`. The next three assignments get 2, 7, 9 — smallest first regardless of deletion order — then fresh numbers again. |
+| An item is moved to trash | Nothing is freed. A trashed item keeps its value, and the number stays reserved (values on trashed posts still count as "in use"). Restoring changes nothing. Only *permanent* deletion (emptying the trash, "Delete Permanently") frees the number. |
+| Two saves race (admin + importer) | Serialized by a MySQL advisory lock per sequence; each item gets a distinct number. Bulk imports cost O(1) per row. |
+| Preview while someone else saves | The preview may be stale by the time you save — by design it's a suggestion; the authoritative number is assigned on save. |
+| Number grows beyond the digit count (`AB99999`) | Graceful overflow: the value simply grows wider (`AB100000`); nothing truncates and parsing handles any width. |
+| A deleted item had multiple values for the metadatum | Every parseable value is pooled once (duplicates collapse). |
+| Something else deletes posts (attachments, revisions, non-item types) | Ignored — the delete hook only reacts to Tainacan item post types. |
+| The metadatum itself is deleted (or retyped) before its items are deleted | No bookkeeping happens; those values are simply gone with the items. |
+
+### Enabling the plugin when items already exist
+
+| Scenario | Outcome |
+|---|---|
+| Collection already has items whose values look like your format (e.g. imported `AB00001`, `AB00003`, `AB00004` — no #2) | The first assignment scans the existing values once: high-water = 4, free list = `[2]`. New items get `AB00002`, then `AB00005`. Existing items keep their values forever. |
+| Upgrading from v1.0.0 (which scanned on every save) | Identical: the same one-time seeding rebuilds the state, and gaps created under the old implementation keep being reused. Behavior is preserved. |
+| Pre-existing values that **don't match** the configured prefix/suffix/format (junk, wrong prefix, hand-typed text) | They are invisible to the sequence: they neither reserve their number nor enter the free list. ⚠️ If such a stray value effectively "occupies" number 5, a new item can legitimately receive 5 too — the two values coexist. Align prefix/suffix/digits/start *before* creating the metadatum, or fix stray values afterwards. |
+| Values numerically **below the start number** | Never reserved and never pooled; the sequence treats them as outside its range. |
+| Items exist but have **no** value for this metadatum yet | Seeding derives state from the values that do exist; unnumbered items receive numbers normally on their next save. |
+
+### Edge cases around configuration changes
+
+| Scenario | Outcome |
+|---|---|
+| **Start number raised** mid-life (1 → 50) | Old values below 50 are outside the range going forward; fresh numbers continue from max(50, high-water + 1). Already-assigned values are never touched. |
+| **Start number lowered** mid-life (10 → 1) | Numbers 1–9 were never issued, so they're not in the free list — the sequence jumps straight to high-water + 1 and skips them (v1.0.0 would have found them). To reclaim them, reset the sequence state (see recovery below). |
+| **Strategy switched** increment → fill-gaps | Works immediately; deletions start feeding the free list. Numbers "burned" during the increment era stay burned until you reset the state. |
+| **Strategy switched** fill-gaps → increment | Free list is ignored; numbering becomes monotonic from high-water + 1. Harmless leftover pool data. |
+| Prefix/suffix/digits changed after values were written | Same caveat as mismatched pre-existing values above: old values no longer parse, so their numbers appear free. Reset the sequence state after such a change if consistency matters. |
+
+### Self-healing, limits and recovery
+
+| Scenario | Outcome |
+|---|---|
+| Free list says #3 is free, but a value "00003" exists anyway (written out-of-band, partial backup restore, manual DB edit) | Before reusing any popped number the assigner verifies it against the database; the stale entry is dropped and the next candidate (or a fresh number) is used. **No duplicate can be produced from a drifted list**, and the list heals as those entries are popped. |
+| Free list option is lost/deleted | Assignments fall back to high-water + 1 — correct but conservative: holes below the mark stop being reused until the state is reset. |
+| More than 10,000 numbers are freed at once (mass cleanup) | The list keeps the 10,000 smallest; larger ones are dropped and never reused. Correctness is unaffected — fresh numbers continue past the high-water mark. |
+| An assignment throws mid-save (DB error etc.) | The failure is logged (WP_DEBUG), the item is left unnumbered, and assignment is retried on its next save. In the rare case the counter advanced but the value wasn't stored, the orphaned slot becomes an ordinary hole that a state reset will recover. |
+
+**Resetting (re-seeding) a sequence:** delete the two options `bemft_seqid_hw_<metadatum_id>` and `bemft_seqid_pool_<metadatum_id>` (e.g. via WP-CLI `wp option delete …`). On the next assignment the plugin rescans reality and rebuilds both — recomputing the true high-water mark and pooling every hole below it. Do it in a quiet moment (no concurrent item saves) since seeding assumes it holds the lock uncontended.
+
 ## Development
 
 ```bash
