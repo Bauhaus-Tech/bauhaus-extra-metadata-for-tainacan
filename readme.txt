@@ -59,5 +59,8 @@ Yes. Map a column to a Formatted Text metadatum as usual. Formatting and links i
 
 == Changelog ==
 
+= Unreleased =
+* Performance: fill-gaps numbering no longer scans every stored value on each assignment (O(n) per save, O(n²) across a bulk import). Freed numbers are now kept in a persisted, size-capped free list fed when items are permanently deleted, making assignment constant-time for both strategies; existing sequences are migrated once from their current values, so previously created gaps keep being reused.
+
 = 1.0.0 =
 * Initial release. Adds the Formatted Text metadata type with a constrained editor (bold, italic, lists, links) and full link support that survives Tainacan's metadata sanitization, and the Sequential ID metadata type for concurrency-safe automatic item numbering (prefix/suffix/digits/start, with increment or gap-filling strategies).

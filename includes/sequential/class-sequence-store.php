@@ -31,6 +31,9 @@ interface Sequence_Store {
 	/**
 	 * The numbers currently assigned to items for this metadatum.
 	 *
+	 * Only used for one-time seeding of the high-water mark / free list; steady-
+	 * state assignment for both strategies avoids this full scan.
+	 *
 	 * @param int              $metadatum_id Metadatum ID.
 	 * @param Sequence_Options $options      Configuration (to parse stored values).
 	 * @return int[]
@@ -48,11 +51,49 @@ interface Sequence_Store {
 	/**
 	 * Persists the high-water mark.
 	 *
+	 * Both strategies use the high-water mark: never-reuse to pick the next
+	 * number, fill-gaps as the fallback once its free list is exhausted.
+	 *
 	 * @param int $metadatum_id Metadatum ID.
 	 * @param int $value        New high-water value.
 	 * @return void
 	 */
 	public function write_high_water( $metadatum_id, $value );
+
+	/**
+	 * The persisted free list for the fill-gaps strategy: numbers freed by item
+	 * deletions, sorted ascending, deduplicated. Empty when nothing is freed or
+	 * the list was never seeded.
+	 *
+	 * @param int $metadatum_id Metadatum ID.
+	 * @return int[] Sorted ascending.
+	 */
+	public function read_freed_numbers( $metadatum_id );
+
+	/**
+	 * Persists the free list (sorted ascending, deduplicated, capped by the
+	 * caller). Callers must keep every entry at or below the high-water mark.
+	 *
+	 * @param int   $metadatum_id Metadatum ID.
+	 * @param int[] $numbers      Freed numbers, ascending.
+	 * @return void
+	 */
+	public function write_freed_numbers( $metadatum_id, array $numbers );
+
+	/**
+	 * Whether a composed sequence value is currently stored on any item (any post
+	 * status — trashed items still hold their number). Used to validate a popped
+	 * free-list candidate before reuse, guarding against drift when values were
+	 * written outside the assigner's bookkeeping.
+	 *
+	 * Implementations should back this with an exact-match lookup so it stays
+	 * O(log n)-ish regardless of collection size.
+	 *
+	 * @param int    $metadatum_id Metadatum ID.
+	 * @param string $value        Composed value (e.g. "AB00042XZ").
+	 * @return bool
+	 */
+	public function number_in_use( $metadatum_id, $value );
 
 	/**
 	 * Stores the composed value on the item's metadatum.

@@ -32,21 +32,26 @@ class NumberingStrategyTest extends TestCase {
 		$this->assertSame( 1000, $strategy->next( $opts, new Array_Sequence_State( array(), 0 ) ) );
 	}
 
-	public function test_gap_filling_finds_first_hole() {
+	public function test_gap_filling_pops_the_smallest_freed_number() {
 		$opts     = new Sequence_Options( 'AB', '', 4, 1 );
 		$strategy = new Gap_Filling_Strategy();
 
-		// AB0001 and AB0004 used -> next is 2, then 3 (once 2 is taken), then 5.
-		$this->assertSame( 2, $strategy->next( $opts, new Array_Sequence_State( array( 1, 4 ) ) ) );
-		$this->assertSame( 3, $strategy->next( $opts, new Array_Sequence_State( array( 1, 2, 4 ) ) ) );
-		$this->assertSame( 5, $strategy->next( $opts, new Array_Sequence_State( array( 1, 2, 3, 4 ) ) ) );
+		// Free list [2, 5] -> pop 2, then 5, then fall back to fresh.
+		$this->assertSame( 2, $strategy->next( $opts, new Array_Sequence_State( array(), 9, array( 2, 5 ) ) ) );
+		$this->assertSame( 5, $strategy->next( $opts, new Array_Sequence_State( array(), 9, array( 5 ) ) ) );
+		$this->assertSame( 10, $strategy->next( $opts, new Array_Sequence_State( array(), 9, array() ) ) );
 	}
 
-	public function test_gap_filling_starts_at_start_number() {
+	public function test_gap_filling_ignores_freed_numbers_below_start() {
 		$opts     = new Sequence_Options( '', '', 5, 10 );
 		$strategy = new Gap_Filling_Strategy();
-		$this->assertSame( 10, $strategy->next( $opts, new Array_Sequence_State( array( 1, 2, 3 ) ) ), 'ignores used numbers below start' );
-		$this->assertSame( 11, $strategy->next( $opts, new Array_Sequence_State( array( 10 ) ) ) );
+
+		// Freed entries below the configured start are never issued; skipped.
+		$this->assertSame( 12, $strategy->next( $opts, new Array_Sequence_State( array(), 11, array( 1, 2, 12 ) ) ) );
+
+		// Empty free list -> next fresh number past the high-water mark (or start).
+		$this->assertSame( 12, $strategy->next( $opts, new Array_Sequence_State( array(), 11, array() ) ) );
+		$this->assertSame( 10, $strategy->next( $opts, new Array_Sequence_State( array(), 0, array() ) ), 'start floors the first fresh number' );
 	}
 
 	public function test_factory_selects_strategy_from_options() {

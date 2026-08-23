@@ -5,7 +5,9 @@
  * Wiring: hooks Tainacan's universal `tainacan-insert` action (fired by the
  * repository after wp_insert_post on every save path — admin, REST and importer)
  * and, for each Sequential ID metadatum on the item's collection that has no
- * value yet, computes and stores the next number.
+ * value yet, computes and stores the next number. Also hooks
+ * `before_delete_post` to feed the fill-gaps free list when an item is
+ * permanently deleted.
  *
  * Guarantees:
  * - Idempotent / sticky: assigns only when the item has no value, so re-saves
@@ -16,9 +18,15 @@
  * - Draft-aware: skips auto-draft/trash so abandoned auto-drafts do not consume
  *   numbers; the number is assigned on the first real save.
  *
+ * Performance: assignment for both strategies is O(1) amortized. The increment
+ * strategy reads a high-water counter; fill-gaps pops from a persisted free
+ * list (fed by on_item_deleted) with an exact-match staleness probe per popped
+ * candidate, falling back to high-water + 1 when the list is empty. The only
+ * full scan of existing values is the one-time seeding of that state.
+ *
  * The assignment orchestration (assign()) depends only on the Sequence_Store
- * seam and the pure strategies, so it is unit-tested directly. on_insert() is
- * the thin, WordPress/Tainacan-coupled glue.
+ * seam and the pure strategies, so it is unit-tested directly. on_insert() and
+ * on_item_deleted() are the thin, WordPress/Tainacan-coupled glue.
  *
  * @package Bauhaus\ExtraMetadataForTainacan
  */
@@ -40,6 +48,16 @@ class Number_Assigner {
 	 * @var string
 	 */
 	const METADATA_TYPE = 'Bauhaus\\ExtraMetadataForTainacan\\Metadata_Types\\Sequential_Id';
+
+	/**
+	 * Maximum entries kept in a sequence's free list. When exceeded, the largest
+	 * freed numbers are dropped (they are simply not reused; correctness is
+	 * unaffected because fresh numbers always remain available past the
+	 * high-water mark). Bounds the option's size after mass deletions.
+	 *
+	 * @var int
+	 */
+	const GAP_POOL_LIMIT = 10000;
 
 	/**
 	 * Item statuses that receive a number. Auto-draft and trash are excluded so
@@ -71,6 +89,15 @@ class Number_Assigner {
 	private $collection_cache = array();
 
 	/**
+	 * Per-request cache of metadatum id => Sequence_Options for gap-filling
+	 * metadata (null = "not ours"), used by the delete hook. Caches negatives
+	 * too so unrelated meta keys cost at most one lookup each.
+	 *
+	 * @var array<int,Sequence_Options|null>
+	 */
+	private $gap_options_cache = array();
+
+	/**
 	 * @param Sequence_Store $store Storage/locking gateway.
 	 */
 	public function __construct( Sequence_Store $store ) {
@@ -84,6 +111,7 @@ class Number_Assigner {
 	 */
 	public function register() {
 		add_action( 'tainacan-insert', array( $this, 'on_insert' ), 10, 3 );
+		add_action( 'before_delete_post', array( $this, 'on_item_deleted' ), 10, 1 );
 	}
 
 	/**
@@ -212,17 +240,13 @@ class Number_Assigner {
 				$strategy = Numbering_Strategy_Factory::for_options( $options );
 
 				if ( $options->fills_gaps() ) {
-					$state = new Array_Sequence_State( $store->used_numbers( $metadatum_id, $options ), 0 );
+					$next = $this->gap_next_number( $store, $metadatum_id, $options, true );
 				} else {
-					$state = new Array_Sequence_State( array(), $this->high_water( $metadatum_id, $options ) );
-				}
-
-				$next = $strategy->next( $options, $state );
-				$store->assign( $item_id, $metadatum_id, Sequence_Format::format( $next, $options ) );
-
-				if ( ! $options->fills_gaps() ) {
+					$next = $strategy->next( $options, new Array_Sequence_State( array(), $this->high_water( $metadatum_id, $options ) ) );
 					$store->write_high_water( $metadatum_id, $next );
 				}
+
+				$store->assign( $item_id, $metadatum_id, Sequence_Format::format( $next, $options ) );
 
 				return $next;
 			}
@@ -240,15 +264,281 @@ class Number_Assigner {
 	 * @return int
 	 */
 	public function preview( $metadatum_id, Sequence_Options $options ) {
-		$strategy = Numbering_Strategy_Factory::for_options( $options );
-
 		if ( $options->fills_gaps() ) {
-			$state = new Array_Sequence_State( $this->store->used_numbers( $metadatum_id, $options ), 0 );
-		} else {
-			$state = new Array_Sequence_State( array(), $this->high_water( $metadatum_id, $options ) );
+			return $this->gap_next_number( $this->store, $metadatum_id, $options, false );
 		}
 
+		$strategy = Numbering_Strategy_Factory::for_options( $options );
+		$state    = new Array_Sequence_State( array(), $this->high_water( $metadatum_id, $options ) );
+
 		return $strategy->next( $options, $state );
+	}
+
+	/**
+	 * Computes the next fill-gaps number from the persisted free list + high-water
+	 * mark — O(1) amortized, no scan of existing values.
+	 *
+	 * Pops candidates from the free list smallest-first; each popped candidate is
+	 * validated against the actual stored values (number_in_use) and dropped if
+	 * stale, which self-heals any drift between the list and reality. Falls back
+	 * to high-water + 1 once the list is exhausted.
+	 *
+	 * On first use (no high-water mark yet — fresh metadatum or migration from the
+	 * scan-based implementation) the state is seeded once from existing values,
+	 * including all holes below the mark so pre-existing gaps keep being reused.
+	 *
+	 * Must be called under the sequence lock. With $persist=false nothing is
+	 * written (used by preview()).
+	 *
+	 * @param Sequence_Store   $store        Storage gateway.
+	 * @param int              $metadatum_id Metadatum ID.
+	 * @param Sequence_Options $options      Configuration.
+	 * @param bool             $persist      Whether to advance the persisted state.
+	 * @return int
+	 */
+	private function gap_next_number( Sequence_Store $store, $metadatum_id, Sequence_Options $options, $persist ) {
+		$stored_high_water = $store->read_high_water( $metadatum_id );
+
+		if ( null === $stored_high_water ) {
+			list( $high_water, $pool ) = $this->seed_gap_state( $store, $metadatum_id, $options, $persist );
+		} else {
+			$high_water = (int) $stored_high_water;
+			$pool       = $store->read_freed_numbers( $metadatum_id );
+		}
+
+		$strategy  = Numbering_Strategy_Factory::for_options( $options );
+		$remaining = $pool;
+
+		while ( true ) {
+			$state     = new Array_Sequence_State( array(), $high_water, $remaining );
+			$candidate = $strategy->next( $options, $state );
+
+			if ( $candidate > $high_water ) {
+				break; // Fresh number past the mark: free list exhausted (or all
+				       // entries are below start) — nothing to validate or pop.
+			}
+
+			// Candidate claims a freed number: verify it really is unused before
+			// handing it out, and pop it from the list either way.
+			$stale      = $store->number_in_use( $metadatum_id, Sequence_Format::format( $candidate, $options ) );
+			$remaining  = $this->remove_number( $remaining, $candidate );
+			if ( ! $stale ) {
+				break;
+			}
+		}
+
+		if ( $persist ) {
+			if ( $remaining !== $pool ) {
+				$store->write_freed_numbers( $metadatum_id, $remaining );
+			}
+			if ( $candidate > $high_water ) {
+				$store->write_high_water( $metadatum_id, $candidate );
+			}
+		}
+
+		return $candidate;
+	}
+
+	/**
+	 * One-time derivation of the fill-gaps state from existing values: the
+	 * high-water mark plus every hole below it as the initial free list. This
+	 * keeps gaps created before the free list existed (or while the plugin was
+	 * inactive) reusable, and preserves the behaviour of the previous scan-based
+	 * implementation on upgrade.
+	 *
+	 * The resulting pool is capped (smallest kept), matching write-time capping.
+	 *
+	 * @param Sequence_Store   $store        Storage gateway.
+	 * @param int              $metadatum_id Metadatum ID.
+	 * @param Sequence_Options $options      Configuration.
+	 * @param bool             $persist      Whether to persist the seeded state.
+	 * @return array{0:int,1:int[]} [high_water, sorted free list].
+	 */
+	private function seed_gap_state( Sequence_Store $store, $metadatum_id, Sequence_Options $options, $persist ) {
+		$used  = $store->used_numbers( $metadatum_id, $options );
+		$floor = $options->start() - 1;
+		$hwm   = empty( $used ) ? $floor : max( $floor, max( $used ) );
+
+		$used_set = array_fill_keys( array_map( 'intval', $used ), true );
+		$pool     = array();
+		for ( $n = $options->start(); $n <= $hwm && count( $pool ) < self::GAP_POOL_LIMIT; ++$n ) {
+			if ( ! isset( $used_set[ $n ] ) ) {
+				$pool[] = $n;
+			}
+		}
+
+		if ( $persist ) {
+			$store->write_high_water( $metadatum_id, $hwm );
+			$store->write_freed_numbers( $metadatum_id, $pool );
+		}
+
+		return array( $hwm, $pool );
+	}
+
+	/**
+	 * Returns a sorted ascending copy of $numbers without the first occurrence
+	 * of $number, or the original array if it is not present.
+	 *
+	 * @param int[] $numbers Sorted ascending.
+	 * @param int   $number  Value to remove.
+	 * @return int[] Sorted ascending.
+	 */
+	private function remove_number( array $numbers, $number ) {
+		$out     = array();
+		$removed = false;
+		foreach ( $numbers as $n ) {
+			if ( ! $removed && (int) $n === (int) $number ) {
+				$removed = true;
+				continue;
+			}
+			$out[] = (int) $n;
+		}
+		return $removed ? $out : $numbers;
+	}
+
+	/**
+	 * Adds permanently-deleted items' numbers back into a sequence's free list
+	 * (fill-gaps bookkeeping). Deduplicated, sorted, capped at GAP_POOL_LIMIT.
+	 *
+	 * Runs under the sequence lock so it cannot interleave with a concurrent
+	 * assignment. Numbers are ignored when the sequence was never initialized
+	 * (no high-water mark): seeding derives reality from stored values anyway.
+	 *
+	 * Public because it is the unit-tested core of the delete hook.
+	 *
+	 * @param int              $metadatum_id Metadatum ID.
+	 * @param Sequence_Options $options      Configuration.
+	 * @param mixed[]          $values       Raw meta values found on the deleted item.
+	 * @return void
+	 */
+	public function free_numbers( $metadatum_id, Sequence_Options $options, array $values ) {
+		$frees = array();
+		foreach ( $values as $value ) {
+			$number = Sequence_Format::parse( (string) $value, $options );
+			if ( null !== $number && $number >= $options->start() ) {
+				$frees[ $number ] = true;
+			}
+		}
+		if ( empty( $frees ) ) {
+			return;
+		}
+
+		$store = $this->store;
+		$store->run_locked(
+			'seqid_' . $metadatum_id,
+			function () use ( $store, $metadatum_id, $frees ) {
+				if ( null === $store->read_high_water( $metadatum_id ) ) {
+					return;
+				}
+
+				$pool = $store->read_freed_numbers( $metadatum_id );
+				foreach ( array_keys( $frees ) as $number ) {
+					$pool[] = (int) $number;
+				}
+
+				$pool = array_values( array_unique( array_map( 'intval', $pool ) ) );
+				sort( $pool );
+
+				// Invariant: freed numbers are at or below the high-water mark.
+				$hwm = (int) $store->read_high_water( $metadatum_id );
+				foreach ( $pool as $i => $number ) {
+					if ( $number > $hwm ) {
+						$pool = array_slice( $pool, 0, $i );
+						break;
+					}
+				}
+
+				if ( count( $pool ) > self::GAP_POOL_LIMIT ) {
+					$pool = array_slice( $pool, 0, self::GAP_POOL_LIMIT );
+				}
+
+				$store->write_freed_numbers( $metadatum_id, $pool );
+			}
+		);
+	}
+
+	/**
+	 * Delete-hook glue: when a Tainacan item is permanently deleted, hands its
+	 * Sequential ID values to free_numbers(). Runs on before_delete_post because
+	 * postmeta is already gone by deleted_post.
+	 *
+	 * @param int $post_id Post ID being deleted.
+	 * @return void
+	 */
+	public function on_item_deleted( $post_id ) {
+		try {
+			$post = function_exists( 'get_post' ) ? get_post( $post_id ) : null;
+			if ( ! $post instanceof \WP_Post || $post->post_type !== $this->item_post_type() ) {
+				return;
+			}
+
+			$all_meta = get_post_meta( (int) $post_id );
+			if ( ! is_array( $all_meta ) ) {
+				return;
+			}
+
+			foreach ( $all_meta as $meta_key => $values ) {
+				$metadatum_id = (int) $meta_key;
+				if ( $metadatum_id <= 0 || (string) $metadatum_id !== (string) $meta_key ) {
+					continue; // Only numeric meta keys can be metadata.
+				}
+
+				$options = $this->gap_options_for( $metadatum_id );
+				if ( null === $options ) {
+					continue;
+				}
+
+				$this->free_numbers( $metadatum_id, $options, (array) $values );
+			}
+		} catch ( \Throwable $e ) {
+			$this->log( 'delete bookkeeping failed for post ' . $post_id . ': ' . $e->getMessage() );
+		}
+	}
+
+	/**
+	 * The Tainacan item post type, resolved defensively so unit tests and
+	 * degraded installs fall back to the canonical slug.
+	 *
+	 * @return string
+	 */
+	private function item_post_type() {
+		if ( class_exists( '\Tainacan\Entities\Item' )
+			&& is_callable( array( '\Tainacan\Entities\Item', 'get_post_type' ) ) ) {
+			$post_type = call_user_func( array( '\Tainacan\Entities\Item', 'get_post_type' ) );
+			if ( is_string( $post_type ) && '' !== $post_type ) {
+				return $post_type;
+			}
+		}
+		return 'tainacan-item';
+	}
+
+	/**
+	 * This metadatum's options if (and only if) it is a Sequential ID configured
+	 * for gap filling; null otherwise. Cached per request, including negatives.
+	 *
+	 * @param int $metadatum_id Metadatum ID.
+	 * @return Sequence_Options|null
+	 */
+	private function gap_options_for( $metadatum_id ) {
+		$key = (int) $metadatum_id;
+		if ( array_key_exists( $key, $this->gap_options_cache ) ) {
+			return $this->gap_options_cache[ $key ];
+		}
+
+		$options = null;
+		if ( class_exists( '\Tainacan\Repositories\Metadata' ) ) {
+			$metadatum = \Tainacan\Repositories\Metadata::get_instance()->fetch( $key );
+			if ( $metadatum instanceof \Tainacan\Entities\Metadatum
+				&& self::METADATA_TYPE === $metadatum->get_metadata_type() ) {
+				$candidate = Sequence_Options::from_array( $metadatum->get_metadata_type_options() );
+				if ( $candidate->fills_gaps() ) {
+					$options = $candidate;
+				}
+			}
+		}
+
+		$this->gap_options_cache[ $key ] = $options;
+		return $options;
 	}
 
 	/**

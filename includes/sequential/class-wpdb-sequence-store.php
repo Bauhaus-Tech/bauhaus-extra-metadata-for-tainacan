@@ -1,8 +1,9 @@
 <?php
 /**
  * Database-backed Sequence_Store: item-metadata values live in postmeta (keyed
- * by the metadatum id), the high-water counter lives in an option, and mutual
- * exclusion uses MySQL advisory locks (GET_LOCK / RELEASE_LOCK).
+ * by the metadatum id), the high-water counter and the fill-gaps free list live
+ * in options, and mutual exclusion uses MySQL advisory locks (GET_LOCK /
+ * RELEASE_LOCK).
  *
  * @package Bauhaus\ExtraMetadataForTainacan
  */
@@ -47,9 +48,13 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 	 *
 	 * Includes values from trashed items (their postmeta survives), so a trashed
 	 * item's number is treated as in use and not reused — only permanent deletion
-	 * frees it. Note: this scans all values for the metadatum, so the gap-filling
-	 * strategy is O(n) per assignment (O(n^2) across a large bulk import); the
-	 * increment strategy avoids the scan via the high-water counter.
+	 * frees it.
+	 *
+	 * This full scan is only used for one-time seeding of the sequence state (the
+	 * first assignment after the metadatum is created or migrated). Steady-state
+	 * assignment for both strategies is O(1): never-reuse reads the high-water
+	 * counter; fill-gaps pops from the persisted free list and validates with
+	 * number_in_use().
 	 *
 	 * @param int              $metadatum_id Metadatum ID.
 	 * @param Sequence_Options $options      Configuration.
@@ -145,6 +150,67 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 		} finally {
 			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) );
 		}
+	}
+
+	/**
+	 * Option name for a metadatum's free list (fill-gaps strategy).
+	 *
+	 * @param int $metadatum_id Metadatum ID.
+	 * @return string
+	 */
+	private function freed_numbers_key( $metadatum_id ) {
+		return 'bemft_seqid_pool_' . (int) $metadatum_id;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @param int $metadatum_id Metadatum ID.
+	 * @return int[] Sorted ascending.
+	 */
+	public function read_freed_numbers( $metadatum_id ) {
+		$value = get_option( $this->freed_numbers_key( $metadatum_id ), false );
+		if ( false === $value || ! is_array( $value ) ) {
+			return array();
+		}
+
+		$numbers = array_values( array_unique( array_map( 'intval', $value ) ) );
+		sort( $numbers );
+		return $numbers;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @param int   $metadatum_id Metadatum ID.
+	 * @param int[] $numbers      Freed numbers.
+	 * @return void
+	 */
+	public function write_freed_numbers( $metadatum_id, array $numbers ) {
+		update_option( $this->freed_numbers_key( $metadatum_id ), array_map( 'intval', $numbers ), false );
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * Exact match on meta_key + meta_value, backed by WordPress's meta lookup,
+	 * so cost does not grow with how many numbers were ever issued beyond one
+	 * index seek.
+	 *
+	 * @param int    $metadatum_id Metadatum ID.
+	 * @param string $value        Composed value.
+	 * @return bool
+	 */
+	public function number_in_use( $metadatum_id, $value ) {
+		global $wpdb;
+		$found = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT 1 FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value = %s LIMIT 1",
+				(string) $metadatum_id,
+				(string) $value
+			)
+		);
+		return null !== $found && '0' !== $found;
 	}
 
 	/**

@@ -22,6 +22,10 @@ class Fake_Sequence_Store implements Sequence_Store {
 	public $used = array();
 	/** @var array metadatum_id => int */
 	public $high_water = array();
+	/** @var array metadatum_id => int[] (sorted ascending) */
+	public $freed = array();
+	/** @var array metadatum_id => [formatted value => true] reported as in use */
+	public $in_use_values = array();
 	/** @var int */
 	public $lock_calls = 0;
 
@@ -36,6 +40,15 @@ class Fake_Sequence_Store implements Sequence_Store {
 	}
 	public function write_high_water( $metadatum_id, $value ) {
 		$this->high_water[ $metadatum_id ] = (int) $value;
+	}
+	public function read_freed_numbers( $metadatum_id ) {
+		return isset( $this->freed[ $metadatum_id ] ) ? $this->freed[ $metadatum_id ] : array();
+	}
+	public function write_freed_numbers( $metadatum_id, array $numbers ) {
+		$this->freed[ $metadatum_id ] = array_values( array_map( 'intval', $numbers ) );
+	}
+	public function number_in_use( $metadatum_id, $value ) {
+		return isset( $this->in_use_values[ $metadatum_id ][ $value ] );
 	}
 	public function assign( $item_id, $metadatum_id, $value ) {
 		$this->assigned[ $item_id ][ $metadatum_id ] = $value;
@@ -84,15 +97,99 @@ class NumberAssignerTest extends TestCase {
 		$this->assertSame( 6, $store->high_water[55] );
 	}
 
-	public function test_gap_filling_assigns_first_hole() {
+	public function test_gap_filling_seeds_state_from_existing_values_then_pops_holes() {
 		$store          = new Fake_Sequence_Store();
-		$store->used[55] = array( 1, 4 );
+		$store->used[55] = array( 1, 4 ); // pre-existing values: #2 and #3 are holes.
 		$assigner = new Number_Assigner( $store );
 		$opts     = $this->options( array( 'prefix' => 'AB', 'digits' => 4, 'start' => 1, 'strategy' => 'gap' ) );
 
+		// One-time seeding derives high-water 4 and free list [2, 3], then pops 2.
 		$this->assertSame( 2, $assigner->assign( 400, 55, $opts ) );
 		$this->assertSame( 'AB0002', $store->assigned[400][55] );
-		$this->assertArrayNotHasKey( 55, $store->high_water, 'gap-filling keeps no counter' );
+		$this->assertSame( 4, $store->high_water[55], 'seeding records the high-water mark' );
+		$this->assertSame( array( 3 ), $store->freed[55], 'the next hole stays in the free list' );
+
+		// Next assignment pops the remaining hole without any scan.
+		$this->assertSame( 3, $assigner->assign( 401, 55, $opts ) );
+		$this->assertSame( array(), $store->freed[55] );
+
+		// List exhausted -> fresh number past the high-water mark.
+		$this->assertSame( 5, $assigner->assign( 402, 55, $opts ) );
+		$this->assertSame( 5, $store->high_water[55] );
+	}
+
+	public function test_gap_filling_prefers_the_free_list_over_fresh_numbers() {
+		$store             = new Fake_Sequence_Store();
+		$store->high_water[55] = 9;   // numbers 1..9 issued at some point.
+		$store->freed[55]      = array( 3, 7 ); // two of them were since deleted.
+		$assigner = new Number_Assigner( $store );
+		$opts     = $this->options( array( 'start' => 1, 'strategy' => 'gap' ) );
+
+		$this->assertSame( 3, $assigner->assign( 410, 55, $opts ) );
+		$this->assertSame( array( 7 ), $store->freed[55], 'only the popped entry leaves the list' );
+		$this->assertSame( 9, $store->high_water[55], 'reusing a freed number must not advance the mark' );
+
+		$this->assertSame( 7, $assigner->assign( 411, 55, $opts ) );
+		$this->assertSame( 10, $assigner->assign( 412, 55, $opts ), 'empty list falls back to high-water + 1' );
+	}
+
+	public function test_gap_filling_drops_stale_free_list_entries() {
+		$store             = new Fake_Sequence_Store();
+		$store->high_water[55] = 4;
+		$store->freed[55]      = array( 2, 3 );
+		// Drift: #2 is actually still stored on some item (e.g. written outside
+		// the assigner's bookkeeping).
+		$store->in_use_values[55]['00002'] = true;
+		$store->used[55]       = array( 1, 2, 4 );
+		$assigner = new Number_Assigner( $store );
+		$opts     = $this->options( array( 'digits' => 5, 'start' => 1, 'strategy' => 'gap' ) );
+
+		$this->assertSame( 3, $assigner->assign( 420, 55, $opts ), 'stale candidate is skipped, next one used' );
+		$this->assertSame( array(), $store->freed[55], 'stale candidate is removed from the list' );
+	}
+
+	public function test_free_numbers_merges_deleted_items_into_the_free_list() {
+		$store             = new Fake_Sequence_Store();
+		$store->high_water[55] = 6;
+		$store->freed[55]      = array( 2 );
+		$assigner = new Number_Assigner( $store );
+		$opts     = $this->options( array( 'prefix' => 'AB', 'digits' => 4, 'start' => 1, 'strategy' => 'gap' ) );
+
+		// Deleted items held AB0005 twice (multi-value), plus junk that must not parse.
+		$assigner->free_numbers( 55, $opts, array( 'AB0005', 'AB0005', 'not-a-number', 'XZ0005' ) );
+
+		$this->assertSame( array( 2, 5 ), $store->freed[55], 'deduplicated, sorted, parsed values only' );
+	}
+
+	public function test_free_numbers_ignores_unknown_sequences_and_below_start() {
+		$store    = new Fake_Sequence_Store();
+		$assigner = new Number_Assigner( $store );
+		$opts     = $this->options( array( 'start' => 10, 'strategy' => 'gap' ) );
+
+		// No high-water mark yet: nothing to bookkeep, seeding will derive reality.
+		$assigner->free_numbers( 77, $opts, array( '00012' ) );
+		$this->assertArrayNotHasKey( 77, $store->freed );
+
+		// Numbers below start are never issued, so freeing them is a no-op too.
+		$store->high_water[78] = 15;
+		$assigner->free_numbers( 78, $opts, array( '00003' ) );
+		$this->assertSame( array(), $store->read_freed_numbers( 78 ) );
+	}
+
+	public function test_free_numbers_caps_the_free_list_size() {
+		$store             = new Fake_Sequence_Store();
+		$store->high_water[55] = 100000;
+		$store->freed[55]      = range( 1, 50 );
+		$assigner = new Number_Assigner( $store );
+		$opts     = $this->options( array( 'start' => 1, 'strategy' => 'gap' ) );
+
+		// A mass deletion pushes the list past the cap; smallest are kept.
+		$deleted = range( 51, 51 + Number_Assigner::GAP_POOL_LIMIT );
+		$assigner->free_numbers( 55, $opts, array_map( 'strval', $deleted ) );
+
+		$this->assertCount( Number_Assigner::GAP_POOL_LIMIT, $store->freed[55] );
+		$this->assertSame( 1, $store->freed[55][0], 'smallest freed numbers survive the cap' );
+		$this->assertNotContains( 51 + Number_Assigner::GAP_POOL_LIMIT, $store->freed[55] );
 	}
 
 	public function test_idempotent_when_already_assigned() {
@@ -112,18 +209,32 @@ class NumberAssignerTest extends TestCase {
 	}
 
 	public function test_preview_computes_without_assigning_or_persisting() {
-		$store          = new Fake_Sequence_Store();
-		$store->used[55] = array( 1, 4 );
+		$store             = new Fake_Sequence_Store();
+		$store->high_water[55] = 4;
+		$store->freed[55]      = array( 2 );
+		$store->used[55]       = array( 1, 3, 4 );
 		$assigner = new Number_Assigner( $store );
 
 		$this->assertSame( 2, $assigner->preview( 55, $this->options( array( 'strategy' => 'gap' ) ) ) );
 		$this->assertSame( array(), $store->assigned, 'preview must not assign' );
+		$this->assertSame( array( 2 ), $store->freed[55], 'preview must not pop from the free list' );
+		$this->assertSame( 4, $store->high_water[55], 'preview must not advance the counter' );
 
-		$counter            = new Fake_Sequence_Store();
+		$counter               = new Fake_Sequence_Store();
 		$counter->high_water[55] = 7;
 		$assigner2 = new Number_Assigner( $counter );
 
 		$this->assertSame( 8, $assigner2->preview( 55, $this->options() ) );
 		$this->assertSame( 7, $counter->high_water[55], 'preview must not advance the counter' );
+	}
+
+	public function test_preview_seeds_gap_state_without_persisting_it() {
+		$store          = new Fake_Sequence_Store();
+		$store->used[55] = array( 1, 4 ); // no high-water yet -> seeding path.
+		$assigner = new Number_Assigner( $store );
+
+		$this->assertSame( 2, $assigner->preview( 55, $this->options( array( 'strategy' => 'gap' ) ) ) );
+		$this->assertArrayNotHasKey( 55, $store->high_water, 'preview must not persist seeded state' );
+		$this->assertArrayNotHasKey( 55, $store->freed, 'preview must not persist seeded state' );
 	}
 }
