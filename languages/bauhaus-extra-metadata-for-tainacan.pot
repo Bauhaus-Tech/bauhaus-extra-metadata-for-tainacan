@@ -14,27 +14,6 @@ msgstr ""
 "X-Domain: bauhaus-extra-metadata-for-tainacan\n"
 
 #. Metadata type display name.
-#: includes/metadata-types/class-formatted-text.php
-msgid "Formatted Text"
-msgstr ""
-
-#. Metadata type description.
-#: includes/metadata-types/class-formatted-text.php
-msgid "A text field with basic formatting: bold, italic, lists and links."
-msgstr ""
-
-#: includes/metadata-types/class-formatted-text.php
-msgid "Lorem ipsum"
-msgstr ""
-
-#: includes/metadata-types/class-formatted-text.php
-msgid "dolor sit amet"
-msgstr ""
-
-#: includes/metadata-types/class-formatted-text.php
-msgid "Formatted list item"
-msgstr ""
-
 #. Metadata type display name.
 #: includes/metadata-types/class-sequential-id.php
 msgid "Sequential ID"
