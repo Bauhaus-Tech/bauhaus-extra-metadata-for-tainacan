@@ -209,6 +209,57 @@ class NumberAssignerTest extends TestCase {
 		$this->assertSame( 'AB0009', $store->assigned[500][55], 'existing value is untouched' );
 	}
 
+	public function test_reassign_replaces_a_colliding_value_with_the_next_number() {
+		$store = new Fake_Sequence_Store();
+		// The item already holds AB0009 — but so does another item (import artifact).
+		$store->assigned[500][55]   = 'AB0009';
+		$store->high_water[55]      = 9;
+		$store->used_by_other[55]['500|AB0009'] = true;
+		$assigner = new Number_Assigner( $store );
+		$opts     = $this->options( array( 'prefix' => 'AB', 'digits' => 4, 'duplicate_policy' => 'reassign' ) );
+
+		$this->assertSame( 10, $assigner->assign( 500, 55, $opts ), 'colliding value is replaced by the next fresh number' );
+		$this->assertSame( 'AB0010', $store->assigned[500][55] );
+		$this->assertSame( 10, $store->high_water[55] );
+	}
+
+	public function test_reassign_keeps_a_unique_existing_value() {
+		$store                    = new Fake_Sequence_Store();
+		$store->assigned[500][55] = 'AB0009'; // no other item holds it
+		$store->high_water[55]    = 9;
+		$assigner = new Number_Assigner( $store );
+		$opts     = $this->options( array( 'duplicate_policy' => 'reassign' ) );
+
+		$this->assertNull( $assigner->assign( 500, 55, $opts ), 'reassign must not renumber legitimately unique values' );
+		$this->assertSame( 'AB0009', $store->assigned[500][55] );
+		$this->assertSame( 9, $store->high_water[55] );
+	}
+
+	public function test_reassign_works_with_gap_filling_and_pops_the_free_list() {
+		$store                    = new Fake_Sequence_Store();
+		$store->assigned[500][55] = 'AB0002';
+		$store->used_by_other[55]['500|AB0002'] = true;
+		$store->high_water[55]    = 5;
+		$store->freed[55]         = array( 4 );
+		$assigner = new Number_Assigner( $store );
+		$opts     = $this->options( array( 'prefix' => 'AB', 'digits' => 4, 'strategy' => 'gap', 'duplicate_policy' => 'reassign' ) );
+
+		$this->assertSame( 4, $assigner->assign( 500, 55, $opts ) );
+		$this->assertSame( 'AB0004', $store->assigned[500][55] );
+		$this->assertSame( array(), $store->freed[55] );
+	}
+
+	public function test_reject_policy_still_never_touches_assigned_items() {
+		$store                    = new Fake_Sequence_Store();
+		$store->assigned[500][55] = 'AB0009';
+		$store->used_by_other[55]['500|AB0009'] = true; // even a real collision...
+		$assigner = new Number_Assigner( $store );
+		$opts     = $this->options( array( 'duplicate_policy' => 'reject' ) );
+
+		// ...is handled by validate() refusing the save, not by the assigner.
+		$this->assertNull( $assigner->assign( 500, 55, $opts ) );
+	}
+
 	public function test_assignment_runs_under_a_lock() {
 		$store    = new Fake_Sequence_Store();
 		$assigner = new Number_Assigner( $store );

@@ -68,9 +68,15 @@ Because imports and hand-set values are accepted verbatim, each Sequential ID me
 |---|---|
 | **Allow** (default) | Values are accepted as typed — identical to previous releases. Use the audit above to find any duplicates afterwards. |
 | **Reject** | The save/import fails validation for that value (shown as a normal per-row error in the CSV importer). Re-saving an unchanged item never trips this: the check excludes the item's own stored value. |
-| **Replace on collision** (`reassign`) | See the next section. |
+| **Replace on collision** (`reassign`) | The item keeps its number if it is unique, but when its value is *duplicated* (typically an import artifact — several items imported with the same ID), the item is renumbered with the next available number on its next save/import run, under the same lock as regular assignment. Works with both numbering strategies: fresh numbers past the high-water mark for always-increment; free-list entries first for fill-gaps. |
 
-The enforcement runs server-side in the type's `validate()`, so it covers every write path: admin form, REST API and CSV import.
+The enforcement runs server-side — Allow/Reject in the type's `validate()`, Replace in the assigner's locked assignment step — so it covers every write path: admin form, REST API and CSV import.
+
+Use-case guide:
+
+- **Importing items whose IDs already exist elsewhere** → set *Reject* before importing to catch every colliding row instead of silently duplicating.
+- **Repairing data that already contains duplicates** → set *Reassign* and re-save/re-import the affected items; each duplicated copy receives a fresh number while unique values are left untouched.
+- **Just letting catalogers work** → keep *Allow* and rely on the audit badges/CLI to spot problems after the fact.
 
 ## Fill gaps: every scenario from day 1 onward
 

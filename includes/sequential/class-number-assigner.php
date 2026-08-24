@@ -12,7 +12,8 @@
  * Guarantees:
  * - Idempotent / sticky: assigns only when the item has no value, so re-saves
  *   and importer retries never renumber (respects the resumable background
- *   process invariant).
+ *   process invariant). Exception: with the "reassign" duplicate policy, an
+ *   item whose value collides with another item's is renumbered instead.
  * - Concurrency-safe: the read-compute-persist step runs under a per-sequence
  *   lock, so simultaneous item saves cannot receive the same number.
  * - Draft-aware: skips auto-draft/trash so abandoned auto-drafts do not consume
@@ -233,8 +234,21 @@ class Number_Assigner {
 		return $store->run_locked(
 			'seqid_' . $metadatum_id,
 			function () use ( $store, $item_id, $metadatum_id, $options ) {
-				if ( $store->already_assigned( $item_id, $metadatum_id ) ) {
-					return null;
+				$existing = $store->stored_value( $item_id, $metadatum_id );
+
+				if ( null !== $existing && '' !== $existing ) {
+					if ( ! $options->reassigns_duplicates() ) {
+						return null;
+					}
+
+					// Reassign policy: leave the item alone unless its value is
+					// duplicated — i.e. some OTHER item holds the exact same value
+					// (typically an import artifact). The colliding copy was never a
+					// legitimate unique issue, so nothing goes back to the free list;
+					// the item simply gets the next number instead.
+					if ( ! $store->used_by_other( $metadatum_id, $existing, $item_id ) ) {
+						return null;
+					}
 				}
 
 				$strategy = Numbering_Strategy_Factory::for_options( $options );
