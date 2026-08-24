@@ -146,6 +146,27 @@ Assigning a number means: pop the smallest entry from the free list, double-chec
 
 **Resetting (re-seeding) a sequence:** delete the two options `bemft_seqid_hw_<metadatum_id>` and `bemft_seqid_pool_<metadatum_id>` (e.g. via WP-CLI `wp option delete …`). On the next assignment the plugin rescans reality and rebuilds both — recomputing the true high-water mark and pooling every hole below it. Do it in a quiet moment (no concurrent item saves) since seeding assumes it holds the lock uncontended.
 
+## Performance
+
+Measured on a local WordPress + Tainacan install (local MySQL). The numbers below are the *numbering overhead per item save* — the total save cost is dominated by Tainacan itself (~70–80 ms in this environment, unaffected by sequence size).
+
+Numbering overhead per assignment by number of stored values:
+
+| Stored values | Scan-based (≤ v1.0.0 fill-gaps) | Free list (current) | Speedup |
+|---:|---:|---:|---:|
+| 500 | 0.46 ms | 0.13 ms | ~3× |
+| 5,000 | 3.19 ms | 0.16 ms | ~20× |
+| 20,000 | 13.03 ms | 0.18 ms | ~72× |
+| 50,000 | 31.45 ms | 0.15 ms | ~200× |
+
+What this means:
+
+- **Always increment** was already O(1); it now also probes each candidate against stored values (one indexed lookup) so out-of-band values above the counter are skipped instead of reissued.
+- **Fill gaps** no longer scans every stored value on each assignment. Assignment pops from a persisted free list and validates one candidate with an exact-match lookup: constant time and constant memory regardless of archive size.
+- **Bulk imports** previously paid O(n²): importing 10,000 items accumulated ≈31 s of pure gap-scanning. With the free list the same import pays flat cost per row (≈1.6 s total).
+- These are local-database figures. On production setups where the database lives across a network, the old scan's cost grows much faster (every stored value travels to PHP on every save), so real-world gains are larger.
+- Below a few hundred values the difference is sub-millisecond either way; the point is that numbering never degrades as the archive grows.
+
 ## Development
 
 ```bash
