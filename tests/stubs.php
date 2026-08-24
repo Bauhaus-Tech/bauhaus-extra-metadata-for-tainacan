@@ -12,6 +12,54 @@
 
 namespace {
 
+	// ---- Database (minimal $wpdb fake; tests preset canned results) ----
+
+	if ( ! defined( 'ARRAY_A' ) ) {
+		define( 'ARRAY_A', 'ARRAY_A' ); // Real wpdb defines this global constant.
+	}
+
+	if ( ! class_exists( 'Bemft_Fake_Wpdb' ) ) {
+		/**
+		 * Just enough wpdb surface for the plugin's queries: prepare() does
+		 * placeholder substitution and the fetch methods return whatever the test
+		 * staged in $results (keyed by method name).
+		 */
+		class Bemft_Fake_Wpdb {
+
+			const ARRAY_A = 'ARRAY_A';
+
+			/** @var string */
+			public $postmeta = 'wp_postmeta';
+
+			/** @var array method name => canned return value */
+			public $results = array();
+
+			public function prepare( $query, ...$args ) {
+				foreach ( $args as $arg ) {
+					$query = preg_replace(
+						'/%[sd]/',
+						is_int( $arg ) ? (string) $arg : "'" . addslashes( (string) $arg ) . "'",
+						$query,
+						1
+					);
+				}
+				return $query;
+			}
+			public function get_results( $query, $mode = null ) {
+				unset( $query );
+				return isset( $this->results['get_results'] ) ? $this->results['get_results'] : array();
+			}
+			public function get_var( $query = null ) {
+				unset( $query );
+				return isset( $this->results['get_var'] ) ? $this->results['get_var'] : null;
+			}
+			public function get_col( $query = null ) {
+				unset( $query );
+				return isset( $this->results['get_col'] ) ? $this->results['get_col'] : array();
+			}
+		}
+	}
+
 	// ---- Hooks / assets ----
 
 	if ( ! function_exists( 'add_action' ) ) {
@@ -128,6 +176,7 @@ namespace Tainacan\Metadata_Types {
 			public $description;
 			public $sortable = true;
 			public $preview_template;
+			public $default_options = array();
 
 			public function __construct() {}
 			public function set_primitive_type( $v ) {
@@ -144,6 +193,8 @@ namespace Tainacan\Metadata_Types {
 				$this->sortable = $v; }
 			public function set_preview_template( $v ) {
 				$this->preview_template = $v; }
+			public function set_default_options( array $options ) {
+				$this->default_options = $options; }
 			public function get_component() {
 				return $this->component; }
 			public function get_name() {
@@ -163,11 +214,13 @@ namespace Tainacan\Entities {
 			private $value;
 			private $multiple;
 			private $metadatum;
+			private $item;
 
-			public function __construct( $value = '', $multiple = false, $metadatum = null ) {
+			public function __construct( $value = '', $multiple = false, $metadatum = null, $item = null ) {
 				$this->value     = $value;
 				$this->multiple  = $multiple;
 				$this->metadatum = $metadatum;
+				$this->item      = $item;
 			}
 			public function get_value() {
 				return $this->value; }
@@ -177,6 +230,8 @@ namespace Tainacan\Entities {
 				return $this->multiple; }
 			public function get_metadatum() {
 				return $this->metadatum; }
+			public function get_item() {
+				return $this->item; }
 			public function get_multivalue_prefix() {
 				return ''; }
 			public function get_multivalue_suffix() {

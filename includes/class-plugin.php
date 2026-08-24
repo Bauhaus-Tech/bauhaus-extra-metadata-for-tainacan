@@ -14,6 +14,8 @@ use Bauhaus\ExtraMetadataForTainacan\Metadata_Types\Sequential_Id;
 use Bauhaus\ExtraMetadataForTainacan\Sequential\Number_Assigner;
 use Bauhaus\ExtraMetadataForTainacan\Sequential\Wpdb_Sequence_Store;
 use Bauhaus\ExtraMetadataForTainacan\Sequential\Preview_Endpoint;
+use Bauhaus\ExtraMetadataForTainacan\Sequential\Duplicates_Endpoint;
+use Bauhaus\ExtraMetadataForTainacan\Sequential\Cli;
 
 defined( 'ABSPATH' ) || die( 'No script kiddies please!' );
 
@@ -87,6 +89,11 @@ class Plugin {
 
 		$preview = new Preview_Endpoint( $assigner );
 		$preview->register();
+
+		$duplicates = new Duplicates_Endpoint();
+		$duplicates->register();
+
+		Cli::register();
 	}
 
 	/**

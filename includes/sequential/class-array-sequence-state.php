@@ -29,12 +29,23 @@ class Array_Sequence_State implements Sequence_State {
 	private $highest_issued;
 
 	/**
-	 * @param int[] $used_numbers   Numbers currently assigned to items.
-	 * @param int   $highest_issued Highest number ever issued.
+	 * Numbers freed by deletions, sorted ascending.
+	 *
+	 * @var int[]
 	 */
-	public function __construct( array $used_numbers, $highest_issued = 0 ) {
-		$this->used           = array_fill_keys( array_map( 'intval', $used_numbers ), true );
-		$this->highest_issued = (int) $highest_issued;
+	private $freed_candidates;
+
+	/**
+	 * @param int[] $used_numbers     Numbers currently assigned to items.
+	 * @param int   $highest_issued   Highest number ever issued.
+	 * @param int[] $freed_candidates Numbers freed by deletions, to be reused first.
+	 */
+	public function __construct( array $used_numbers, $highest_issued = 0, array $freed_candidates = array() ) {
+		$this->used             = array_fill_keys( array_map( 'intval', $used_numbers ), true );
+		$this->highest_issued   = (int) $highest_issued;
+		$freed                  = array_values( array_unique( array_map( 'intval', $freed_candidates ) ) );
+		sort( $freed );
+		$this->freed_candidates = $freed;
 	}
 
 	/**
@@ -54,5 +65,14 @@ class Array_Sequence_State implements Sequence_State {
 	 */
 	public function highest_issued() {
 		return $this->highest_issued;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @return int[] Sorted ascending.
+	 */
+	public function freed_candidates() {
+		return $this->freed_candidates;
 	}
 }

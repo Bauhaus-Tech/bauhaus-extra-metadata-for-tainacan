@@ -13,6 +13,9 @@
 
 namespace Bauhaus\ExtraMetadataForTainacan\Metadata_Types;
 
+use Bauhaus\ExtraMetadataForTainacan\Sequential\Sequence_Options;
+use Bauhaus\ExtraMetadataForTainacan\Sequential\Wpdb_Sequence_Store;
+
 defined( 'ABSPATH' ) || die( 'No script kiddies please!' );
 
 /**
@@ -79,17 +82,61 @@ class Sequential_Id extends \Tainacan\Metadata_Types\Metadata_Type {
 				'title'       => __( 'Numbering', 'bauhaus-extra-metadata-for-tainacan' ),
 				'description' => __( 'Always increment never reuses a number, even after items are deleted. Fill gaps reuses the numbers of deleted items.', 'bauhaus-extra-metadata-for-tainacan' ),
 			),
+			'duplicate_policy' => array(
+				'title'       => __( 'Duplicates', 'bauhaus-extra-metadata-for-tainacan' ),
+				'description' => __( 'What to do when a saved or imported value is already held by another item: accept it as typed (Allow), refuse the save/import (Reject), or replace it with the next free number (Replace on collision).', 'bauhaus-extra-metadata-for-tainacan' ),
+			),
 		);
 	}
 
 	/**
-	 * The value is system-managed (assigned by Number_Assigner), so any value is
-	 * accepted here; the assigner is the authority.
+	 * Enforces the duplicate policy on every write path (item form, REST, CSV
+	 * import — Tainacan validates before persisting).
+	 *
+	 * The value itself is always syntactically accepted: this type is
+	 * system-managed, and with the default "allow" policy any value passes.
+	 * With "reject", a value that another item already holds fails validation,
+	 * surfacing as a normal per-row error in the importer.
+	 *
+	 * Fail-open: if the collision lookup cannot run (e.g. DB unavailable), the
+	 * value is accepted rather than blocking item saves.
 	 *
 	 * @param \Tainacan\Entities\Item_Metadata_Entity $item_metadata Value being saved.
 	 * @return bool
 	 */
 	public function validate( \Tainacan\Entities\Item_Metadata_Entity $item_metadata ) {
+		try {
+			$metadatum = $item_metadata->get_metadatum();
+			$options   = Sequence_Options::from_array(
+				( is_object( $metadatum ) && method_exists( $metadatum, 'get_metadata_type_options' ) )
+					? $metadatum->get_metadata_type_options()
+					: array()
+			);
+
+			if ( ! $options->rejects_duplicates() ) {
+				return true;
+			}
+
+			$metadatum_id = ( is_object( $metadatum ) && method_exists( $metadatum, 'get_id' ) ) ? (int) $metadatum->get_id() : 0;
+			$item         = $item_metadata->get_item();
+			$item_id      = ( is_object( $item ) && method_exists( $item, 'get_id' ) ) ? (int) $item->get_id() : 0;
+
+			$value  = $item_metadata->get_value();
+			$values = is_array( $value ) ? $value : array( $value );
+
+			$store = new Wpdb_Sequence_Store();
+			foreach ( $values as $single ) {
+				$single = (string) $single;
+				if ( '' === $single ) {
+					continue; // Unassigned items submit empty values.
+				}
+				if ( $store->used_by_other( $metadatum_id, $single, $item_id ) ) {
+					return false;
+				}
+			}
+		} catch ( \Throwable $e ) {
+			return true;
+		}
 		return true;
 	}
 
