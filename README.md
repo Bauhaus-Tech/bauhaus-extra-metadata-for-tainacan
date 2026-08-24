@@ -1,10 +1,10 @@
 # Bauhaus Extra Metadata for Tainacan
 
-Extra metadata types for [Tainacan](https://tainacan.org/), packaged as an independent add-on plugin.
+A Sequential ID metadata type for [Tainacan](https://tainacan.org/), packaged as an independent add-on plugin.
 
 > This is an independent add-on developed by Bauhaus Tech. It is **not affiliated with, endorsed by, or part of** the Tainacan project.
 
-## Metadata types
+## The Sequential ID type
 
 ### Sequential ID
 
