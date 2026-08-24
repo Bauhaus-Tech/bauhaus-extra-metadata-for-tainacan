@@ -30,6 +30,7 @@
 .tainacan-form .b-numberinput p.control.minus .button,
 .bauhaus-sequential-id-form .b-numberinput .control.minus .button {
 	border-inline-start-width: 1px;
+	border-inline-end-width: 1px;
 	border-top-left-radius: 6px !important;
 	border-bottom-left-radius: 6px !important;
 	border-start-start-radius: 6px !important;
