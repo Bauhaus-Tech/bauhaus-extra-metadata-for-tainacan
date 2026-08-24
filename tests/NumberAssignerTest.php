@@ -26,6 +26,8 @@ class Fake_Sequence_Store implements Sequence_Store {
 	public $freed = array();
 	/** @var array metadatum_id => [formatted value => true] reported as in use */
 	public $in_use_values = array();
+	/** @var array metadatum_id => ["item_id|value" => true] values held by other items */
+	public $used_by_other = array();
 	/** @var int */
 	public $lock_calls = 0;
 
@@ -49,6 +51,12 @@ class Fake_Sequence_Store implements Sequence_Store {
 	}
 	public function number_in_use( $metadatum_id, $value ) {
 		return isset( $this->in_use_values[ $metadatum_id ][ $value ] );
+	}
+	public function used_by_other( $metadatum_id, $value, $exclude_item_id ) {
+		return isset( $this->used_by_other[ $metadatum_id ][ $exclude_item_id . '|' . $value ] );
+	}
+	public function stored_value( $item_id, $metadatum_id ) {
+		return isset( $this->assigned[ $item_id ][ $metadatum_id ] ) ? $this->assigned[ $item_id ][ $metadatum_id ] : null;
 	}
 	public function assign( $item_id, $metadatum_id, $value ) {
 		$this->assigned[ $item_id ][ $metadatum_id ] = $value;

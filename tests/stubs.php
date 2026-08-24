@@ -176,6 +176,7 @@ namespace Tainacan\Metadata_Types {
 			public $description;
 			public $sortable = true;
 			public $preview_template;
+			public $default_options = array();
 
 			public function __construct() {}
 			public function set_primitive_type( $v ) {
@@ -192,6 +193,8 @@ namespace Tainacan\Metadata_Types {
 				$this->sortable = $v; }
 			public function set_preview_template( $v ) {
 				$this->preview_template = $v; }
+			public function set_default_options( array $options ) {
+				$this->default_options = $options; }
 			public function get_component() {
 				return $this->component; }
 			public function get_name() {
@@ -211,11 +214,13 @@ namespace Tainacan\Entities {
 			private $value;
 			private $multiple;
 			private $metadatum;
+			private $item;
 
-			public function __construct( $value = '', $multiple = false, $metadatum = null ) {
+			public function __construct( $value = '', $multiple = false, $metadatum = null, $item = null ) {
 				$this->value     = $value;
 				$this->multiple  = $multiple;
 				$this->metadatum = $metadatum;
+				$this->item      = $item;
 			}
 			public function get_value() {
 				return $this->value; }
@@ -225,6 +230,8 @@ namespace Tainacan\Entities {
 				return $this->multiple; }
 			public function get_metadatum() {
 				return $this->metadatum; }
+			public function get_item() {
+				return $this->item; }
 			public function get_multivalue_prefix() {
 				return ''; }
 			public function get_multivalue_suffix() {

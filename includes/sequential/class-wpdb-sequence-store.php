@@ -82,6 +82,46 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 	/**
 	 * {@inheritDoc}
 	 *
+	 * @param int    $metadatum_id    Metadatum ID.
+	 * @param string $value           Composed value.
+	 * @param int    $exclude_item_id Item whose own row must not count.
+	 * @return bool
+	 */
+	public function used_by_other( $metadatum_id, $value, $exclude_item_id ) {
+		global $wpdb;
+		$found = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT 1 FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value = %s AND post_id != %d LIMIT 1",
+				(string) $metadatum_id,
+				(string) $value,
+				(int) $exclude_item_id
+			)
+		);
+		return null !== $found && '0' !== $found;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @param int $item_id      Item post ID.
+	 * @param int $metadatum_id Metadatum ID (the meta key).
+	 * @return string|null
+	 */
+	public function stored_value( $item_id, $metadatum_id ) {
+		global $wpdb;
+		$value = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT meta_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s LIMIT 1",
+				(int) $item_id,
+				(string) $metadatum_id
+			)
+		);
+		return null === $value || '' === $value ? null : (string) $value;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
 	 * @param int $metadatum_id Metadatum ID.
 	 * @return int|null
 	 */

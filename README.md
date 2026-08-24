@@ -60,6 +60,18 @@ The type accepts imported/hand-set values verbatim, so it is possible for two it
 - **REST** — `GET /bauhaus-extra-metadata/v1/sequential-id/<id>/duplicates` returns `{ count, duplicates: { value: [item_ids] } }`; with `?value=AB0001&exclude_item=<item_id>` it returns how many other items hold that exact value.
 - **WP-CLI** — `wp bemft audit-sequential-ids [--format=json]` audits every Sequential ID metadatum on the site and lists each duplicated value with its item IDs.
 
+### Duplicate policy
+
+Because imports and hand-set values are accepted verbatim, each Sequential ID metadatum also has a **Duplicates** option that decides what happens when a saved or imported value is already held by another item:
+
+| Policy | Behavior |
+|---|---|
+| **Allow** (default) | Values are accepted as typed — identical to previous releases. Use the audit above to find any duplicates afterwards. |
+| **Reject** | The save/import fails validation for that value (shown as a normal per-row error in the CSV importer). Re-saving an unchanged item never trips this: the check excludes the item's own stored value. |
+| **Replace on collision** (`reassign`) | See the next section. |
+
+The enforcement runs server-side in the type's `validate()`, so it covers every write path: admin form, REST API and CSV import.
+
 ## Fill gaps: every scenario from day 1 onward
 
 This section answers "what exactly happens if…" for the fill-gaps strategy.

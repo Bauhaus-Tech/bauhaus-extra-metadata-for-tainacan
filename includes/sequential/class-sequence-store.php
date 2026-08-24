@@ -106,6 +106,29 @@ interface Sequence_Store {
 	public function assign( $item_id, $metadatum_id, $value );
 
 	/**
+	 * Whether any item *other than* the given one stores this composed value for
+	 * the metadatum. Backs the duplicate policies: a "yes" means storing it here
+	 * would create a duplicate identifier. Exact match, any post status.
+	 *
+	 * @param int    $metadatum_id    Metadatum ID.
+	 * @param string $value           Composed value (e.g. "AB00042XZ").
+	 * @param int    $exclude_item_id Item whose own row must not count.
+	 * @return bool
+	 */
+	public function used_by_other( $metadatum_id, $value, $exclude_item_id );
+
+	/**
+	 * The composed value currently stored on the item's metadatum, or null when
+	 * the item has none. Used by the reassign policy to inspect an existing
+	 * value before replacing it.
+	 *
+	 * @param int $item_id      Item post ID.
+	 * @param int $metadatum_id Metadatum ID.
+	 * @return string|null
+	 */
+	public function stored_value( $item_id, $metadatum_id );
+
+	/**
 	 * Runs a callback while holding an exclusive lock named by $key.
 	 *
 	 * @param string   $key      Lock name (per sequence).

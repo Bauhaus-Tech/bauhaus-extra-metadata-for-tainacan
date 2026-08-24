@@ -181,6 +181,7 @@
 				digits: options.digits !== undefined && options.digits !== '' ? Number( options.digits ) : 5,
 				start: options.start !== undefined && options.start !== '' ? Number( options.start ) : 1,
 				strategy: options.strategy === 'gap' ? 'gap' : 'increment',
+				duplicatePolicy: ( options.duplicate_policy === 'reject' || options.duplicate_policy === 'reassign' ) ? options.duplicate_policy : 'allow',
 				duplicateCount: null
 			};
 		},
@@ -192,7 +193,8 @@
 			suffix: function () { this.emitOptions(); },
 			digits: function () { this.emitOptions(); },
 			start: function () { this.emitOptions(); },
-			strategy: function () { this.emitOptions(); }
+			strategy: function () { this.emitOptions(); },
+			duplicatePolicy: function () { this.emitOptions(); }
 		},
 		methods: {
 			fetchDuplicateCount: function () {
@@ -236,7 +238,8 @@
 					suffix: this.suffix,
 					digits: this.digits,
 					start: this.start,
-					strategy: this.strategy
+					strategy: this.strategy,
+					duplicate_policy: this.duplicatePolicy
 				} );
 			}
 		},
@@ -261,6 +264,13 @@
 					'<b-select v-model="strategy" name="strategy" expanded>' +
 						'<option value="increment">Always increment (never reuse)</option>' +
 						'<option value="gap">Fill gaps (reuse deleted numbers)</option>' +
+					'</b-select>' +
+				'</b-field>' +
+				'<b-field :label="label(\'duplicate_policy\')" :message="help(\'duplicate_policy\')">' +
+					'<b-select v-model="duplicatePolicy" name="duplicate_policy" expanded>' +
+						'<option value="allow">Allow duplicates (accept values as typed)</option>' +
+						'<option value="reject">Reject saves/imports that collide</option>' +
+						'<option value="reassign">Replace on collision with the next number</option>' +
 					'</b-select>' +
 				'</b-field>' +
 			'</section>'

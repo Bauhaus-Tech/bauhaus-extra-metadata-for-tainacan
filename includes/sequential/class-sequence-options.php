@@ -21,6 +21,10 @@ class Sequence_Options {
 	const STRATEGY_INCREMENT = 'increment';
 	const STRATEGY_GAP       = 'gap';
 
+	const POLICY_ALLOW    = 'allow';
+	const POLICY_REJECT   = 'reject';
+	const POLICY_REASSIGN = 'reassign';
+
 	/**
 	 * @var string
 	 */
@@ -47,18 +51,28 @@ class Sequence_Options {
 	private $strategy;
 
 	/**
-	 * @param string $prefix   Literal text before the number.
-	 * @param string $suffix   Literal text after the number.
-	 * @param int    $digits   Minimum width of the zero-padded number (>= 1).
-	 * @param int    $start    First number in the sequence.
-	 * @param string $strategy One of STRATEGY_INCREMENT | STRATEGY_GAP.
+	 * What happens when a stored/imported value collides with one another item
+	 * already holds.
+	 *
+	 * @var string
 	 */
-	public function __construct( $prefix = '', $suffix = '', $digits = 5, $start = 1, $strategy = self::STRATEGY_INCREMENT ) {
-		$this->prefix   = (string) $prefix;
-		$this->suffix   = (string) $suffix;
-		$this->digits   = max( 1, (int) $digits );
-		$this->start    = (int) $start;
-		$this->strategy = ( self::STRATEGY_GAP === $strategy ) ? self::STRATEGY_GAP : self::STRATEGY_INCREMENT;
+	private $duplicate_policy;
+
+	/**
+	 * @param string $prefix           Literal text before the number.
+	 * @param string $suffix           Literal text after the number.
+	 * @param int    $digits           Minimum width of the zero-padded number (>= 1).
+	 * @param int    $start            First number in the sequence.
+	 * @param string $strategy         One of STRATEGY_INCREMENT | STRATEGY_GAP.
+	 * @param string $duplicate_policy One of POLICY_ALLOW | POLICY_REJECT | POLICY_REASSIGN.
+	 */
+	public function __construct( $prefix = '', $suffix = '', $digits = 5, $start = 1, $strategy = self::STRATEGY_INCREMENT, $duplicate_policy = self::POLICY_ALLOW ) {
+		$this->prefix           = (string) $prefix;
+		$this->suffix           = (string) $suffix;
+		$this->digits           = max( 1, (int) $digits );
+		$this->start            = (int) $start;
+		$this->strategy         = ( self::STRATEGY_GAP === $strategy ) ? self::STRATEGY_GAP : self::STRATEGY_INCREMENT;
+		$this->duplicate_policy = self::sanitize_duplicate_policy( $duplicate_policy );
 	}
 
 	/**
@@ -75,7 +89,8 @@ class Sequence_Options {
 			isset( $options['suffix'] ) ? $options['suffix'] : '',
 			isset( $options['digits'] ) && '' !== $options['digits'] ? $options['digits'] : 5,
 			isset( $options['start'] ) && '' !== $options['start'] ? $options['start'] : 1,
-			isset( $options['strategy'] ) ? $options['strategy'] : self::STRATEGY_INCREMENT
+			isset( $options['strategy'] ) ? $options['strategy'] : self::STRATEGY_INCREMENT,
+			isset( $options['duplicate_policy'] ) ? $options['duplicate_policy'] : self::POLICY_ALLOW
 		);
 	}
 
@@ -119,5 +134,46 @@ class Sequence_Options {
 	 */
 	public function fills_gaps() {
 		return self::STRATEGY_GAP === $this->strategy;
+	}
+
+	/**
+	 * @return string One of POLICY_ALLOW | POLICY_REJECT | POLICY_REASSIGN.
+	 */
+	public function duplicate_policy() {
+		return $this->duplicate_policy;
+	}
+
+	/**
+	 * Whether saving/importing a colliding value must be refused.
+	 *
+	 * @return bool
+	 */
+	public function rejects_duplicates() {
+		return self::POLICY_REJECT === $this->duplicate_policy;
+	}
+
+	/**
+	 * Whether a colliding value must be replaced by the next number.
+	 *
+	 * @return bool
+	 */
+	public function reassigns_duplicates() {
+		return self::POLICY_REASSIGN === $this->duplicate_policy;
+	}
+
+	/**
+	 * Maps unknown policies to the safe default.
+	 *
+	 * @param string $policy Raw policy.
+	 * @return string
+	 */
+	public static function sanitize_duplicate_policy( $policy ) {
+		switch ( $policy ) {
+			case self::POLICY_REJECT:
+			case self::POLICY_REASSIGN:
+				return $policy;
+			default:
+				return self::POLICY_ALLOW;
+		}
 	}
 }
