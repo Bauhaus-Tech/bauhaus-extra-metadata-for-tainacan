@@ -89,3 +89,27 @@ deleted; temporary mu-plugin removed; site front page 200 after cleanup.
 Site now symlinks wp-content/plugins/bauhaus-extra-metadata-for-tainacan to the
 dev repo (user request; old copied version removed). Future commits are live
 immediately.
+
+## PERFORMANCE MEASUREMENT (live site, local MySQL)
+
+Method: real inserts through Tainacan for end-to-end timing; bulk-populated
+postmeta rows for scale sweep of the removed cost (used_numbers scan) vs the
+new steady-state ops (pool option read + one exact-match number_in_use probe).
+
+End-to-end insert time (Tainacan save + assignment), new code:
+  ~70-80 ms/insert, flat from item 1 to 250 (save dominated by Tainacan itself).
+
+Numbering overhead per assignment by stored-value count:
+  n_values   OLD scan    NEW pool+probe
+      500     0.46 ms      0.130 ms
+     2000     1.31 ms      0.145 ms
+     5000     3.19 ms      0.164 ms
+    20000    13.03 ms      0.181 ms
+    50000    31.45 ms      0.152 ms
+
+Old scales linearly (~0.63 us/value); new is flat. At 50k values the numbering
+step is ~200x faster and adds <0.2% to a ~75 ms item save instead of ~40%.
+Bulk import of N items pays sum of scans (O(n^2)): ~31 s of pure scan at
+N=10k vs ~1.6 s total with the free list. Memory: old loaded every value into
+PHP per assignment; new is constant. Caveat: local DB; networked production
+DBs pay row transfer per scan value, so relative gains grow there.
