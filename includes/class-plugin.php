@@ -9,7 +9,6 @@
 
 namespace Bauhaus\ExtraMetadataForTainacan;
 
-use Bauhaus\ExtraMetadataForTainacan\Metadata_Types\Formatted_Text;
 use Bauhaus\ExtraMetadataForTainacan\Metadata_Types\Sequential_Id;
 use Bauhaus\ExtraMetadataForTainacan\Sequential\Number_Assigner;
 use Bauhaus\ExtraMetadataForTainacan\Sequential\Wpdb_Sequence_Store;
@@ -70,9 +69,6 @@ class Plugin {
 		// Load type stylesheets and the editor on Tainacan admin pages only.
 		add_action( 'admin_enqueue_scripts', array( $this->registry, 'enqueue_admin_assets' ), 100 );
 
-		// Safety net so any leaked link token still renders as a real link.
-		Link_Encoder::register_shortcode();
-
 		// Sequential ID: assign numbers on item save and expose the preview endpoint.
 		$this->register_sequential_id();
 	}
@@ -124,16 +120,6 @@ class Plugin {
 	 */
 	private static function build_registry() {
 		$registry = new Metadata_Type_Registry();
-
-		$registry->add(
-			new Type_Registration(
-				Formatted_Text::class,
-				'bauhaus-extra-metadata-formatted-text',
-				BAUHAUS_EXTRA_METADATA_FOR_TAINACAN_URL . 'assets/js/formatted-text-metadata-type.js',
-				BAUHAUS_EXTRA_METADATA_FOR_TAINACAN_URL . 'assets/css/formatted-text-metadata-type.css',
-				true
-			)
-		);
 
 		$registry->add(
 			new Type_Registration(

@@ -6,42 +6,6 @@ Extra metadata types for [Tainacan](https://tainacan.org/), packaged as an indep
 
 ## Metadata types
 
-### Formatted Text
-
-A metadata type edited with a constrained WordPress TinyMCE editor. The toolbar exposes exactly four kinds of formatting:
-
-- **bold**
-- *italic*
-- ordered / unordered **lists**
-- **links** (with custom link text)
-
-Everything the editor and the server keep is limited to: `a[href|target|rel|title]`, `p`, `br`, `b`/`strong`, `i`/`em`, `ul`, `ol`, `li`.
-
-## Why links need special handling
-
-Tainacan sanitizes every metadata value on save in `Repository::sanitize_value()`, which runs `wp_kses()` with the `post` allowlist **minus `<a>`**. That strips anchor tags from *all* metadata, which is why the built-in Text / Text area types cannot store a link with custom text.
-
-To keep links, the Formatted Text type stores each `<a>` as a bracket token that survives `wp_kses()`:
-
-```
-[bauhaus_tnc_link h="<base64url(href)>"]visible text[/bauhaus_tnc_link]
-```
-
-- **Encode** happens server-side in the type's `validate()` (`Link_Encoder::encode()`), which runs on every write path — item form, REST, and CSV import — right before Tainacan sanitizes the value.
-- **Decode** happens in `get_value_as_html()` (`Link_Encoder::decode()`) and, client-side, when loading a value into the editor. The token is also registered as a shortcode as a safety net.
-- The `href` is base64url-encoded, so no URL — however exotic — can break the token or leak special characters, and the decode regex is unambiguous.
-
-See the inline docs in `includes/class-link-encoder.php` for the full rationale and edge cases.
-
-## How the type is registered
-
-On `plugins_loaded`, the plugin calls Tainacan's already-instantiated metadata type helper singleton directly (it does **not** listen for the `tainacan-register-metadata-type` action — Tainacan fires that at plugin *include* time, before `plugins_loaded`, so a listener would be too late). The helper:
-
-1. registers the PHP class (`Bauhaus\ExtraMetadataForTainacan\Metadata_Types\Formatted_Text`) with Tainacan's metadata repository, and
-2. enqueues `assets/js/formatted-text-metadata-type.js` as a dependency of the Tainacan admin bundle.
-
-That script registers a Vue 3 component on `window.tainacan_extra_components`, which Tainacan registers before its admin app boots. No build step is required — the component is hand-written JS using a Vue template string (Tainacan ships the Vue runtime compiler).
-
 ### Sequential ID
 
 A read-only, automatic identifier for cataloguing items, composed as prefix + zero-padded number + suffix (e.g. `AB00042XZ`). You configure the prefix, suffix, digit count, start number and numbering strategy; catalogers never type the value. Numbers are assigned server-side on the item's first real save, under a per-sequence advisory lock (concurrent saves never collide), and are sticky: re-saving or re-importing an item never changes its number.
@@ -59,6 +23,17 @@ The type accepts imported/hand-set values verbatim, so it is possible for two it
 - **Metadatum editor** — when editing an existing Sequential ID metadatum that has duplicated values among its items, a warning shows the number of affected values.
 - **REST** — `GET /bauhaus-extra-metadata/v1/sequential-id/<id>/duplicates` returns `{ count, duplicates: { value: [item_ids] } }`; with `?value=AB0001&exclude_item=<item_id>` it returns how many other items hold that exact value.
 - **WP-CLI** — `wp bemft audit-sequential-ids [--format=json]` audits every Sequential ID metadatum on the site and lists each duplicated value with its item IDs.
+
+## How the type is registered
+
+On `plugins_loaded`, the plugin calls Tainacan's already-instantiated metadata type helper singleton directly (it does **not** listen for the `tainacan-register-metadata-type` action — Tainacan fires that at plugin *include* time, before `plugins_loaded`, so a listener would be too late). The helper:
+
+1. registers the PHP class (`Bauhaus\ExtraMetadataForTainacan\Metadata_Types\Sequential_Id`) with Tainacan's metadata repository, and
+2. enqueues `assets/js/sequential-id-metadata-type.js` on Tainacan admin pages.
+
+That script registers Vue 3 components on `window.tainacan_extra_components`, which Tainacan registers before its admin app boots. No build step is required — the components are hand-written JS using Vue template strings (Tainacan ships the Vue runtime compiler).
+
+> **Note:** a legacy "Formatted Text" type shipped in earlier versions was removed in this release. Metadata of that type still exist in old installs; their stored `[bauhaus_tnc_link]` token values render as raw text unless migrated.
 
 ### Duplicate policy
 

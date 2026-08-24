@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Bauhaus Extra Metadata for Tainacan
  * Plugin URI:        https://github.com/Bauhaus-Tech/bauhaus-extra-metadata-for-tainacan
- * Description:       Adds extra metadata types to Tainacan. The first is an HTML metadata type with a constrained rich-text editor (bold, italic, lists and links) — including link support, which Tainacan's built-in text metadata strips. Independent add-on, not affiliated with the Tainacan project.
+ * Description:       Adds a Sequential ID metadata type to Tainacan: automatic, concurrency-safe item numbering with increment or fill-gaps strategies, duplicate policies and duplicate auditing. Independent add-on, not affiliated with the Tainacan project.
  * Version:           1.0.0
  * Requires at least: 5.5
  * Requires PHP:      7.4
