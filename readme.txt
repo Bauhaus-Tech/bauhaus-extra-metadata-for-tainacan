@@ -61,6 +61,7 @@ Yes. Map a column to a Formatted Text metadatum as usual. Formatting and links i
 
 = Unreleased =
 * Performance: fill-gaps numbering no longer scans every stored value on each assignment (O(n) per save, O(n²) across a bulk import). Freed numbers are now kept in a persisted, size-capped free list fed when items are permanently deleted, making assignment constant-time for both strategies; existing sequences are migrated once from their current values, so previously created gaps keep being reused.
+* Duplicate handling: every candidate number is checked against stored values before being issued, so out-of-band values (imports, hand edits) above the counter are skipped instead of reissued later. New per-metadatum "Duplicates" option: allow (default), reject colliding saves/imports, or replace on collision with the next free number. Always-on duplicate audit: warning badges in the item and metadatum editors, a REST endpoint, and `wp bemft audit-sequential-ids`.
 
 = 1.0.0 =
 * Initial release. Adds the Formatted Text metadata type with a constrained editor (bold, italic, lists, links) and full link support that survives Tainacan's metadata sanitization, and the Sequential ID metadata type for concurrency-safe automatic item numbering (prefix/suffix/digits/start, with increment or gap-filling strategies).

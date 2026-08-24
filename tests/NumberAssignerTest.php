@@ -200,6 +200,41 @@ class NumberAssignerTest extends TestCase {
 		$this->assertNotContains( 51 + Number_Assigner::GAP_POOL_LIMIT, $store->freed[55] );
 	}
 
+	public function test_increment_skips_out_of_band_values_above_the_mark() {
+		$store               = new Fake_Sequence_Store();
+		$store->high_water[55] = 9;
+		// An import stored AB0010 directly; the counter knows nothing about it.
+		$store->in_use_values[55]['AB0010'] = true;
+		$assigner = new Number_Assigner( $store );
+
+		$this->assertSame( 11, $assigner->assign( 700, 55, $this->options( array( 'prefix' => 'AB', 'digits' => 4 ) ) ), 'the imported number must not be reissued' );
+		$this->assertSame( 'AB0011', $store->assigned[700][55] );
+		$this->assertSame( 11, $store->high_water[55], 'skipping permanently advances the mark (self-healing)' );
+	}
+
+	public function test_gap_filling_skips_taken_fresh_numbers_and_advances_the_mark() {
+		$store               = new Fake_Sequence_Store();
+		$store->high_water[55] = 4;
+		$store->freed[55]      = array();
+		$store->in_use_values[55]['AB0005'] = true;
+		$assigner = new Number_Assigner( $store );
+		$opts     = $this->options( array( 'prefix' => 'AB', 'digits' => 4, 'strategy' => 'gap' ) );
+
+		$this->assertSame( 6, $assigner->assign( 710, 55, $opts ) );
+		$this->assertSame( 'AB0006', $store->assigned[710][55] );
+		$this->assertSame( 6, $store->high_water[55] );
+	}
+
+	public function test_increment_preview_mirrors_the_skip_without_persisting() {
+		$store               = new Fake_Sequence_Store();
+		$store->high_water[55] = 7;
+		$store->in_use_values[55]['AB0008'] = true;
+		$assigner = new Number_Assigner( $store );
+
+		$this->assertSame( 9, $assigner->preview( 55, $this->options( array( 'prefix' => 'AB', 'digits' => 4 ) ) ), 'previews must never suggest a number assignment would skip' );
+		$this->assertSame( 7, $store->high_water[55], 'preview must not advance the counter' );
+	}
+
 	public function test_idempotent_when_already_assigned() {
 		$store                    = new Fake_Sequence_Store();
 		$store->assigned[500][55] = 'AB0009';

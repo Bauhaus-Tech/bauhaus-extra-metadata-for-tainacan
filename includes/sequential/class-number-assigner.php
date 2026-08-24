@@ -257,6 +257,13 @@ class Number_Assigner {
 					$next = $this->gap_next_number( $store, $metadatum_id, $options, true );
 				} else {
 					$next = $strategy->next( $options, new Array_Sequence_State( array(), $this->high_water( $metadatum_id, $options ) ) );
+
+					// Safety net: a value written out-of-band (import, hand edit)
+					// above the high-water mark is invisible to the counter until it
+					// catches up. Probing keeps it from being reissued; each skip
+					// permanently advances the mark, so this stays amortized O(1).
+					$next = $this->advance_past_taken( $store, $metadatum_id, $options, $next );
+
 					$store->write_high_water( $metadatum_id, $next );
 				}
 
@@ -283,19 +290,23 @@ class Number_Assigner {
 		}
 
 		$strategy = Numbering_Strategy_Factory::for_options( $options );
-		$state    = new Array_Sequence_State( array(), $this->high_water( $metadatum_id, $options ) );
+		$candidate = $strategy->next( $options, new Array_Sequence_State( array(), $this->high_water( $metadatum_id, $options ) ) );
 
-		return $strategy->next( $options, $state );
+		// Mirror assignment exactly: previews must never suggest a number that
+		// assignment would skip.
+		return $this->advance_past_taken( $this->store, $metadatum_id, $options, $candidate );
 	}
 
 	/**
 	 * Computes the next fill-gaps number from the persisted free list + high-water
 	 * mark — O(1) amortized, no scan of existing values.
 	 *
-	 * Pops candidates from the free list smallest-first; each popped candidate is
-	 * validated against the actual stored values (number_in_use) and dropped if
-	 * stale, which self-heals any drift between the list and reality. Falls back
-	 * to high-water + 1 once the list is exhausted.
+	 * Every candidate — popped from the free list OR fresh past the high-water
+	 * mark — is validated against the actual stored values (number_in_use)
+	 * before it leaves the lock, so neither a drifted free list nor an out-of-band
+	 * value above the mark (imports, hand edits) can be issued twice. Stale free-
+	 * list entries are dropped; a skipped fresh number permanently advances the
+	 * mark, keeping the cost amortized O(1).
 	 *
 	 * On first use (no high-water mark yet — fresh metadatum or migration from the
 	 * scan-based implementation) the state is seeded once from existing values,
@@ -320,23 +331,30 @@ class Number_Assigner {
 			$pool       = $store->read_freed_numbers( $metadatum_id );
 		}
 
-		$strategy  = Numbering_Strategy_Factory::for_options( $options );
-		$remaining = $pool;
+		$strategy       = Numbering_Strategy_Factory::for_options( $options );
+		$remaining      = $pool;
+		$persisted_mark = $high_water;
 
 		while ( true ) {
 			$state     = new Array_Sequence_State( array(), $high_water, $remaining );
 			$candidate = $strategy->next( $options, $state );
 
 			if ( $candidate > $high_water ) {
-				break; // Fresh number past the mark: free list exhausted (or all
-				       // entries are below start) — nothing to validate or pop.
+				// Fresh number past the mark (free list exhausted or all entries
+				// below start). Still probe it: an out-of-band value above the
+				// mark must not be issued twice.
+				if ( ! $store->number_in_use( $metadatum_id, Sequence_Format::format( $candidate, $options ) ) ) {
+					break;
+				}
+				$high_water = $candidate;
+				continue;
 			}
 
-			// Candidate claims a freed number: verify it really is unused before
-			// handing it out, and pop it from the list either way.
-			$stale      = $store->number_in_use( $metadatum_id, Sequence_Format::format( $candidate, $options ) );
-			$remaining  = $this->remove_number( $remaining, $candidate );
-			if ( ! $stale ) {
+			// Pooled candidate: pop it from the list either way — it is consumed
+			// whether we hand it out or drop it as stale.
+			$remaining = $this->remove_number( $remaining, $candidate );
+
+			if ( ! $store->number_in_use( $metadatum_id, Sequence_Format::format( $candidate, $options ) ) ) {
 				break;
 			}
 		}
@@ -345,11 +363,31 @@ class Number_Assigner {
 			if ( $remaining !== $pool ) {
 				$store->write_freed_numbers( $metadatum_id, $remaining );
 			}
-			if ( $candidate > $high_water ) {
+			if ( $candidate > $persisted_mark ) {
 				$store->write_high_water( $metadatum_id, $candidate );
 			}
 		}
 
+		return $candidate;
+	}
+
+	/**
+	 * Returns the smallest number at or above $candidate whose formatted value is
+	 * not stored on any item. One exact-match lookup per step; each step past a
+	 * taken number is permanent (the caller persists the advanced mark), so the
+	 * total work across a sequence's lifetime is bounded by the values ever
+	 * written — amortized O(1).
+	 *
+	 * @param Sequence_Store   $store        Storage gateway.
+	 * @param int              $metadatum_id Metadatum ID.
+	 * @param Sequence_Options $options      Configuration.
+	 * @param int              $candidate    First candidate.
+	 * @return int
+	 */
+	private function advance_past_taken( Sequence_Store $store, $metadatum_id, Sequence_Options $options, $candidate ) {
+		while ( $store->number_in_use( $metadatum_id, Sequence_Format::format( $candidate, $options ) ) ) {
+			++$candidate;
+		}
 		return $candidate;
 	}
 
