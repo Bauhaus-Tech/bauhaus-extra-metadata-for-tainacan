@@ -67,6 +67,7 @@ class Duplicate_Auditor {
 	 */
 	public function others_with_value( $metadatum_id, $value, $exclude_item_id ) {
 		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Audit must reflect live values; caching a duplicate report would be wrong.
 		$count = $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value = %s AND post_id != %d",
@@ -86,6 +87,7 @@ class Duplicate_Auditor {
 	 */
 	private function values_by_item( $metadatum_id ) {
 		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One-off administrative scan; must reflect the current database.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT meta_value, post_id FROM {$wpdb->postmeta} WHERE meta_key = %s ORDER BY meta_value ASC, post_id ASC",

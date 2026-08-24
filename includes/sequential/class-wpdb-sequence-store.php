@@ -33,6 +33,7 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 	 */
 	public function already_assigned( $item_id, $metadatum_id ) {
 		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- idempotency and collision checks must see live data.
 		$value = $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT meta_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s LIMIT 1",
@@ -62,6 +63,7 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 	 */
 	public function used_numbers( $metadatum_id, Sequence_Options $options ) {
 		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one-time seeding scan; must reflect the current database.
 		$values = $wpdb->get_col(
 			$wpdb->prepare(
 				"SELECT meta_value FROM {$wpdb->postmeta} WHERE meta_key = %s",
@@ -89,6 +91,7 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 	 */
 	public function used_by_other( $metadatum_id, $value, $exclude_item_id ) {
 		global $wpdb;
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- collision checks must see live data.
 		$found = $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT 1 FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value = %s AND post_id != %d LIMIT 1",
@@ -109,9 +112,11 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 	 */
 	public function stored_value( $item_id, $metadatum_id ) {
 		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- idempotency and collision checks must see live data.
 		$value = $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT meta_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s LIMIT 1",
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching --
+			"SELECT meta_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s LIMIT 1",
 				(int) $item_id,
 				(string) $metadatum_id
 			)
@@ -184,11 +189,13 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 		global $wpdb;
 		$name = substr( 'bemft_' . $key, 0, 64 );
 
-		$wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $name, self::LOCK_TIMEOUT ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- MySQL advisory lock; nothing to cache.
+				$wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $name, self::LOCK_TIMEOUT ) );
 		try {
 			return $callback();
 		} finally {
-			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- MySQL advisory lock; nothing to cache.
+						$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) );
 		}
 	}
 
@@ -243,6 +250,8 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 	 */
 	public function number_in_use( $metadatum_id, $value ) {
 		global $wpdb;
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- collision checks must see live data.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- staleness probe must see live data.
 		$found = $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT 1 FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value = %s LIMIT 1",

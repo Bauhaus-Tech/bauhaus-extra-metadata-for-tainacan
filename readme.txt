@@ -8,7 +8,7 @@ Stable tag: 1.0.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Adds a Sequential ID metadata type to Tainacan: automatic, concurrency-safe item numbering with increment or fill-gaps strategies and duplicate auditing.
+Automatic, concurrency-safe Sequential ID numbering for Tainacan items, with increment or fill-gaps strategies and duplicate auditing.
 
 == Description ==
 

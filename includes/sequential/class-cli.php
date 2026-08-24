@@ -45,6 +45,7 @@ class Cli {
 
 		// Tainacan stores each metadatum's type class in the metadata_type
 		// postmeta key of its metadatum post.
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One-off CLI audit; must reflect the current database.
 		$metadatum_ids = $wpdb->get_col(
 			$wpdb->prepare(
 				"SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key = 'metadata_type' AND meta_value = %s",
