@@ -75,7 +75,7 @@ class Preview_Endpoint {
 	 * @return bool
 	 */
 	public function permission_check( $request ) {
-		$metadatum = $this->fetch_sequential_metadatum( (int) $request['metadatum_id'] );
+		$metadatum = Sequential_Metadatum_Lookup::fetch_sequential( (int) $request['metadatum_id'] );
 		if ( null === $metadatum ) {
 			return false;
 		}
@@ -98,7 +98,7 @@ class Preview_Endpoint {
 	 * @return \WP_REST_Response|\WP_Error
 	 */
 	public function get_preview( $request ) {
-		$metadatum = $this->fetch_sequential_metadatum( (int) $request['metadatum_id'] );
+		$metadatum = Sequential_Metadatum_Lookup::fetch_sequential( (int) $request['metadatum_id'] );
 		if ( null === $metadatum ) {
 			return new \WP_Error( 'bemft_not_sequential', __( 'Not a Sequential ID metadatum.', 'bauhaus-extra-metadata-for-tainacan' ), array( 'status' => 404 ) );
 		}
@@ -113,24 +113,5 @@ class Preview_Endpoint {
 			),
 			200
 		);
-	}
-
-	/**
-	 * Fetches a metadatum only if it exists and is a Sequential ID.
-	 *
-	 * @param int $metadatum_id Metadatum ID.
-	 * @return \Tainacan\Entities\Metadatum|null
-	 */
-	private function fetch_sequential_metadatum( $metadatum_id ) {
-		$metadatum = \Tainacan\Repositories\Metadata::get_instance()->fetch( $metadatum_id );
-
-		if ( ! ( $metadatum instanceof \Tainacan\Entities\Metadatum ) ) {
-			return null;
-		}
-		if ( Number_Assigner::METADATA_TYPE !== $metadatum->get_metadata_type() ) {
-			return null;
-		}
-
-		return $metadatum;
 	}
 }

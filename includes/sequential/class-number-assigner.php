@@ -466,7 +466,10 @@ class Number_Assigner {
 	public function free_numbers( $metadatum_id, Sequence_Options $options, array $values ) {
 		$frees = array();
 		foreach ( $values as $value ) {
-			$number = Sequence_Format::parse( (string) $value, $options );
+			if ( ! is_string( $value ) ) {
+				continue; // Serialized/nested meta values are not sequence values.
+			}
+			$number = Sequence_Format::parse( $value, $options );
 			if ( null !== $number && $number >= $options->start() ) {
 				$frees[ $number ] = true;
 			}

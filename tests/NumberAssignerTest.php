@@ -169,6 +169,26 @@ class NumberAssignerTest extends TestCase {
 		$this->assertSame( array( 2, 5 ), $store->freed[55], 'deduplicated, sorted, parsed values only' );
 	}
 
+	public function test_free_numbers_ignores_non_scalar_meta_values() {
+		$store             = new Fake_Sequence_Store();
+		$store->high_water[55] = 6;
+		$assigner = new Number_Assigner( $store );
+		$opts     = $this->options( array( 'prefix' => 'AB', 'digits' => 4, 'start' => 1, 'strategy' => 'gap' ) );
+
+		// Serialized/nested meta values can surface as arrays; they must be
+		// skipped without warnings and never parsed as "Array".
+		set_error_handler( static function ( $errno, $errstr ) {
+			throw new \ErrorException( $errstr );
+		} );
+
+		try {
+			$assigner->free_numbers( 55, $opts, array( array( 'nested' => 'AB0003' ), 'AB0004' ) );
+			$this->assertSame( array( 4 ), $store->freed[55], 'scalar value pooled, nested array ignored' );
+		} finally {
+			restore_error_handler();
+		}
+	}
+
 	public function test_free_numbers_ignores_unknown_sequences_and_below_start() {
 		$store    = new Fake_Sequence_Store();
 		$assigner = new Number_Assigner( $store );
