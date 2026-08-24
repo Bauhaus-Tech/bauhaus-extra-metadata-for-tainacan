@@ -18,6 +18,9 @@ if ( ! defined( 'BAUHAUS_EXTRA_METADATA_FOR_TAINACAN_VERSION' ) ) {
 if ( ! defined( 'BAUHAUS_EXTRA_METADATA_FOR_TAINACAN_URL' ) ) {
 	define( 'BAUHAUS_EXTRA_METADATA_FOR_TAINACAN_URL', 'http://example.org/wp-content/plugins/bauhaus-extra-metadata-for-tainacan/' );
 }
+if ( ! defined( 'BAUHAUS_EXTRA_METADATA_FOR_TAINACAN_DIR' ) ) {
+	define( 'BAUHAUS_EXTRA_METADATA_FOR_TAINACAN_DIR', sys_get_temp_dir() . '/bemft-abspath/wp-content/plugins/bauhaus-extra-metadata-for-tainacan/' );
+}
 
 require_once __DIR__ . '/stubs.php';
 

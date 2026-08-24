@@ -2,15 +2,39 @@
  * Styles for the Sequential ID metadata input.
  *
  * The value is system-managed, so the input reads as informational rather than
- * editable.
+ * editable: the blocking cursor signals that the identifier cannot be changed.
  */
 .bauhaus-sequential-id-metadatum__input[readonly] {
 	background-color: #f5f5f5;
-	cursor: default;
+	cursor: not-allowed;
 	font-family: monospace;
 }
 
 .bauhaus-sequential-id-metadatum__note {
 	font-style: italic;
 	opacity: 0.8;
+}
+
+/**
+ * Metadatum options form: square the number inputs.
+ *
+ * Buefy renders b-numberinput as [minus button][input][plus button]. Tainacan
+ * force-squares the minus button (border-radius: 0 !important on
+ * `.tainacan-form .b-numberinput p.control.minus .button`) while rounding the
+ * input's left corners, which looks broken: the left edge belongs to the minus
+ * button. Mirror Tainacan's own selector (cascade order favors it) to move the
+ * rounding to the outer edges: minus button rounded on the left, input square
+ * on the left, plus button untouched (already rounded on the right).
+ */
+.tainacan-form .b-numberinput p.control.minus .button,
+.bauhaus-sequential-id-form .b-numberinput .control.minus .button {
+	border-top-left-radius: 6px !important;
+	border-bottom-left-radius: 6px !important;
+	border-top-right-radius: 0 !important;
+	border-bottom-right-radius: 0 !important;
+}
+
+.bauhaus-sequential-id-form .b-numberinput input.input {
+	border-top-left-radius: 0 !important;
+	border-bottom-left-radius: 0 !important;
 }

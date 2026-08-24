@@ -97,7 +97,7 @@ class Metadata_Type_Registry {
 					$registration->handle(),
 					$registration->style_url(),
 					array(),
-					BAUHAUS_EXTRA_METADATA_FOR_TAINACAN_VERSION
+					self::asset_version( $registration->style_url() )
 				);
 			}
 			if ( $registration->requires_editor() ) {
@@ -121,5 +121,25 @@ class Metadata_Type_Registry {
 		}
 		return wp_script_is( self::TAINACAN_ADMIN_HANDLE, 'enqueued' )
 			|| wp_script_is( self::TAINACAN_ADMIN_HANDLE, 'registered' );
+	}
+
+	/**
+	 * Cache-busting version for an asset URL: plugin version plus the file's
+	 * modification time, so edited stylesheets reach editors without needing a
+	 * plugin version bump. Falls back to the plugin version if the file cannot
+	 * be located.
+	 *
+	 * @param string $url Asset URL.
+	 * @return string
+	 */
+	private static function asset_version( $url ) {
+		$file = str_replace(
+			BAUHAUS_EXTRA_METADATA_FOR_TAINACAN_URL,
+			BAUHAUS_EXTRA_METADATA_FOR_TAINACAN_DIR,
+			(string) $url
+		);
+		$mtime = is_readable( $file ) ? filemtime( $file ) : false;
+
+		return BAUHAUS_EXTRA_METADATA_FOR_TAINACAN_VERSION . ( $mtime ? '.' . $mtime : '' );
 	}
 }
