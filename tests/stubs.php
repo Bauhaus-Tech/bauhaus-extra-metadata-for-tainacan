@@ -12,6 +12,54 @@
 
 namespace {
 
+	// ---- Database (minimal $wpdb fake; tests preset canned results) ----
+
+	if ( ! defined( 'ARRAY_A' ) ) {
+		define( 'ARRAY_A', 'ARRAY_A' ); // Real wpdb defines this global constant.
+	}
+
+	if ( ! class_exists( 'Bemft_Fake_Wpdb' ) ) {
+		/**
+		 * Just enough wpdb surface for the plugin's queries: prepare() does
+		 * placeholder substitution and the fetch methods return whatever the test
+		 * staged in $results (keyed by method name).
+		 */
+		class Bemft_Fake_Wpdb {
+
+			const ARRAY_A = 'ARRAY_A';
+
+			/** @var string */
+			public $postmeta = 'wp_postmeta';
+
+			/** @var array method name => canned return value */
+			public $results = array();
+
+			public function prepare( $query, ...$args ) {
+				foreach ( $args as $arg ) {
+					$query = preg_replace(
+						'/%[sd]/',
+						is_int( $arg ) ? (string) $arg : "'" . addslashes( (string) $arg ) . "'",
+						$query,
+						1
+					);
+				}
+				return $query;
+			}
+			public function get_results( $query, $mode = null ) {
+				unset( $query );
+				return isset( $this->results['get_results'] ) ? $this->results['get_results'] : array();
+			}
+			public function get_var( $query = null ) {
+				unset( $query );
+				return isset( $this->results['get_var'] ) ? $this->results['get_var'] : null;
+			}
+			public function get_col( $query = null ) {
+				unset( $query );
+				return isset( $this->results['get_col'] ) ? $this->results['get_col'] : array();
+			}
+		}
+	}
+
 	// ---- Hooks / assets ----
 
 	if ( ! function_exists( 'add_action' ) ) {

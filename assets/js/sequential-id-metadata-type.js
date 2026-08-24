@@ -56,7 +56,8 @@
 				display: '',
 				isPreview: false,
 				loading: false,
-				previewNote: 'Preview — the final number is assigned when you save and may change.'
+				previewNote: 'Preview — the final number is assigned when you save and may change.',
+				duplicateWarning: ''
 			};
 		},
 		created: function () {
@@ -67,6 +68,7 @@
 				this.display = current;
 				this.isPreview = false;
 				this.$emit( 'update:value', current );
+				this.fetchDuplicateWarning( current );
 			} else {
 				// Not assigned yet: the server will assign on save. Submit empty so
 				// the preview is never mistaken for the authoritative value.
@@ -76,22 +78,30 @@
 			}
 		},
 		methods: {
-			fetchPreview: function () {
-				var self = this;
-				var metadatumId = this.itemMetadatum && this.itemMetadatum.metadatum ? this.itemMetadatum.metadatum.id : null;
-				if ( ! metadatumId ) {
-					return;
-				}
-
+			metadatumId: function () {
+				return this.itemMetadatum && this.itemMetadatum.metadatum ? this.itemMetadatum.metadatum.id : null;
+			},
+			itemId: function () {
+				return this.itemMetadatum && this.itemMetadatum.item ? this.itemMetadatum.item.id : null;
+			},
+			fetchHeaders: function () {
 				var headers = { Accept: 'application/json' };
 				if ( window.tainacan_user && window.tainacan_user.nonce ) {
 					headers['X-WP-Nonce'] = window.tainacan_user.nonce;
+				}
+				return headers;
+			},
+			fetchPreview: function () {
+				var self = this;
+				var metadatumId = this.metadatumId();
+				if ( ! metadatumId ) {
+					return;
 				}
 
 				this.loading = true;
 				window.fetch(
 					restRoot() + 'bauhaus-extra-metadata/v1/sequential-id/' + metadatumId + '/preview',
-					{ headers: headers, credentials: 'same-origin' }
+					{ headers: this.fetchHeaders(), credentials: 'same-origin' }
 				)
 					.then( function ( response ) {
 						return response.ok ? response.json() : null;
@@ -105,6 +115,34 @@
 					.then( function () {
 						self.loading = false;
 					} );
+			},
+			fetchDuplicateWarning: function ( value ) {
+				var self = this;
+				var metadatumId = this.metadatumId();
+				if ( ! metadatumId || ! value ) {
+					return;
+				}
+
+				var query = '?value=' + encodeURIComponent( value );
+				var itemId = this.itemId();
+				if ( itemId ) {
+					query += '&exclude_item=' + encodeURIComponent( itemId );
+				}
+
+				window.fetch(
+					restRoot() + 'bauhaus-extra-metadata/v1/sequential-id/' + metadatumId + '/duplicates' + query,
+					{ headers: this.fetchHeaders(), credentials: 'same-origin' }
+				)
+					.then( function ( response ) {
+						return response.ok ? response.json() : null;
+					} )
+					.then( function ( data ) {
+						if ( data && data.other_items > 0 ) {
+							self.duplicateWarning = 'Warning: this identifier is also used by ' + data.other_items +
+								( data.other_items === 1 ? ' other item.' : ' other items.' );
+						}
+					} )
+					.catch( function () { /* warning is best-effort */ } );
 			}
 		},
 		template:
@@ -117,6 +155,7 @@
 					' :value="loading ? \'…\' : display"' +
 					' :aria-label="isPreview ? previewNote : \'\'">' +
 				'<p v-if="isPreview" class="help bauhaus-sequential-id-metadatum__note">{{ previewNote }}</p>' +
+				'<p v-if="duplicateWarning" class="help is-danger has-text-danger bauhaus-sequential-id-metadatum__warning">{{ duplicateWarning }}</p>' +
 			'</div>'
 	};
 
@@ -124,7 +163,11 @@
 
 	window.tainacan_extra_components[ 'bauhaus-metadatum-form-sequential-id' ] = {
 		props: {
-			value: [ String, Object, Array ]
+			value: [ String, Object, Array ],
+			metadatum: {
+				type: Object,
+				default: null
+			}
 		},
 		emits: [
 			'update:value',
@@ -137,8 +180,12 @@
 				suffix: options.suffix !== undefined ? options.suffix : '',
 				digits: options.digits !== undefined && options.digits !== '' ? Number( options.digits ) : 5,
 				start: options.start !== undefined && options.start !== '' ? Number( options.start ) : 1,
-				strategy: options.strategy === 'gap' ? 'gap' : 'increment'
+				strategy: options.strategy === 'gap' ? 'gap' : 'increment',
+				duplicateCount: null
 			};
+		},
+		created: function () {
+			this.fetchDuplicateCount();
 		},
 		watch: {
 			prefix: function () { this.emitOptions(); },
@@ -148,6 +195,35 @@
 			strategy: function () { this.emitOptions(); }
 		},
 		methods: {
+			fetchDuplicateCount: function () {
+				var self = this;
+
+				// The metadatum id is only available when editing an existing
+				// metadatum; Tainacan versions that do not pass the prop simply get
+				// no badge (best-effort).
+				if ( ! this.metadatum || ! this.metadatum.id ) {
+					return;
+				}
+
+				var headers = { Accept: 'application/json' };
+				if ( window.tainacan_user && window.tainacan_user.nonce ) {
+					headers['X-WP-Nonce'] = window.tainacan_user.nonce;
+				}
+
+				window.fetch(
+					restRoot() + 'bauhaus-extra-metadata/v1/sequential-id/' + this.metadatum.id + '/duplicates',
+					{ headers: headers, credentials: 'same-origin' }
+				)
+					.then( function ( response ) {
+						return response.ok ? response.json() : null;
+					} )
+					.then( function ( data ) {
+						if ( data && data.count > 0 ) {
+							self.duplicateCount = data.count;
+						}
+					} )
+					.catch( function () { /* badge is best-effort */ } );
+			},
 			label: function ( key ) {
 				return this.$i18n.getHelperTitle( 'bauhaus-metadatum-sequential-id', key );
 			},
@@ -166,6 +242,9 @@
 		},
 		template:
 			'<section class="bauhaus-sequential-id-form">' +
+				'<p v-if="duplicateCount" class="help is-danger has-text-danger bauhaus-sequential-id-form__warning">' +
+					'Warning: {{ duplicateCount }} duplicated identifier value(s) exist among items already using this field.' +
+				'</p>' +
 				'<b-field :label="label(\'prefix\')">' +
 					'<b-input v-model="prefix" name="prefix"></b-input>' +
 				'</b-field>' +

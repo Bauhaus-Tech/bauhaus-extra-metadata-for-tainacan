@@ -51,6 +51,15 @@ Two strategies are offered:
 - **Always increment** — the next number is always one past the highest ever issued. Deleted numbers are never reused.
 - **Fill gaps** — numbers freed by *permanently deleted* items go back into a free list and are reused smallest-first. This is the strategy detailed below.
 
+### Finding duplicate identifiers
+
+The type accepts imported/hand-set values verbatim, so it is possible for two items to end up holding the same identifier (e.g. importing a value that already exists). The plugin therefore ships an always-on duplicate audit:
+
+- **Item edit form** — while editing an item whose Sequential ID is also held by another item, a warning appears under the field.
+- **Metadatum editor** — when editing an existing Sequential ID metadatum that has duplicated values among its items, a warning shows the number of affected values.
+- **REST** — `GET /bauhaus-extra-metadata/v1/sequential-id/<id>/duplicates` returns `{ count, duplicates: { value: [item_ids] } }`; with `?value=AB0001&exclude_item=<item_id>` it returns how many other items hold that exact value.
+- **WP-CLI** — `wp bemft audit-sequential-ids [--format=json]` audits every Sequential ID metadatum on the site and lists each duplicated value with its item IDs.
+
 ## Fill gaps: every scenario from day 1 onward
 
 This section answers "what exactly happens if…" for the fill-gaps strategy.
