@@ -19,22 +19,31 @@
  * Metadatum options form: square the number inputs.
  *
  * Buefy renders b-numberinput as [minus button][input][plus button]. Tainacan
- * force-squares the minus button (border-radius: 0 !important on
- * `.tainacan-form .b-numberinput p.control.minus .button`) while rounding the
- * input's left corners, which looks broken: the left edge belongs to the minus
- * button. Mirror Tainacan's own selector (cascade order favors it) to move the
- * rounding to the outer edges: minus button rounded on the left, input square
- * on the left, plus button untouched (already rounded on the right).
+ * (tainacan-form.scss) removes the minus button's inline-start border and
+ * forces its logical start radii to 0 (!important on
+ * `.tainacan-form .b-numberinput p.control.minus .button`), while the input
+ * keeps a rounded, bordered left edge — so the field looks broken. Restore the
+ * standard has-addons composition: the outer edges carry a 1px border and the
+ * rounding (minus button rounded left, input square on the left), using both
+ * physical and logical properties since Tainacan zeroes the logical ones.
  */
 .tainacan-form .b-numberinput p.control.minus .button,
 .bauhaus-sequential-id-form .b-numberinput .control.minus .button {
+	border-inline-start-width: 1px;
 	border-top-left-radius: 6px !important;
 	border-bottom-left-radius: 6px !important;
+	border-start-start-radius: 6px !important;
+	border-end-start-radius: 6px !important;
 	border-top-right-radius: 0 !important;
 	border-bottom-right-radius: 0 !important;
+	border-start-end-radius: 0 !important;
+	border-end-end-radius: 0 !important;
 }
 
 .bauhaus-sequential-id-form .b-numberinput input.input {
+	border-inline-start-width: 0;
 	border-top-left-radius: 0 !important;
 	border-bottom-left-radius: 0 !important;
+	border-start-start-radius: 0 !important;
+	border-end-start-radius: 0 !important;
 }
