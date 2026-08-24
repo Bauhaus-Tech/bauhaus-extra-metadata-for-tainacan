@@ -92,7 +92,7 @@ class RegistryTest extends TestCase {
 		$this->assertSame( array(), $GLOBALS['_bemft_enqueued_styles'], 'no style_url => no enqueue' );
 	}
 
-	public function test_plugin_registers_the_formatted_text_type() {
+	public function test_plugin_registers_only_the_sequential_id_type() {
 		$plugin = Plugin::get_instance();
 		$types  = $plugin->registry()->all();
 
@@ -100,6 +100,6 @@ class RegistryTest extends TestCase {
 		$handles = array_map( function ( $t ) {
 			return $t->handle();
 		}, $types );
-		$this->assertContains( 'bauhaus-extra-metadata-formatted-text', $handles );
+		$this->assertSame( array( 'bauhaus-extra-metadata-sequential-id' ), $handles, 'Formatted Text was removed; Sequential ID is the only type' );
 	}
 }

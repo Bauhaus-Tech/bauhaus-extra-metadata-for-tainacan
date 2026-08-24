@@ -113,3 +113,19 @@ Bulk import of N items pays sum of scans (O(n^2)): ~31 s of pure scan at
 N=10k vs ~1.6 s total with the free list. Memory: old loaded every value into
 PHP per assignment; new is constant. Caveat: local DB; networked production
 DBs pay row transfer per scan value, so relative gains grow there.
+
+## W-002 (branch remove/formatted-text-metadata-type): type removal
+
+### RED — registry contract flipped first
+Command: ./bin/run-tests.sh --filter test_plugin_registers_only
+Result: FAILURES — assertSame expected ['bauhaus-extra-metadata-sequential-id'],
+actual contains 'bauhaus-extra-metadata-formatted-text' too. Removal not yet done.
+
+### GREEN — registration and code removed
+Removed: registry entry + use import + shortcode hook (class-plugin.php),
+metadata-types/class-formatted-text.php, class-link-encoder.php,
+formatted-text js/css assets, FormattedTextTypeTest, LinkEncoderTest.
+RegistryTest now asserts the exact registry contents
+(['bauhaus-extra-metadata-sequential-id']).
+Command: ./bin/run-tests.sh
+Result: OK (55 tests, 145 assertions).
