@@ -5,7 +5,8 @@
  * Description:       Adds a Sequential ID metadata type to Tainacan: automatic, concurrency-safe item numbering with increment or fill-gaps strategies, duplicate policies and duplicate auditing. Independent add-on, not affiliated with the Tainacan project.
  * Version:           1.0.0
  * Requires at least: 5.5
- * Requires PHP:      7.4
+ * Tested up to:      7.1
+ * Requires PHP:      8.2
  * Requires Plugins:  tainacan
  * Author:            Bauhaus Tech
  * Author URI:        https://bauhaustech.com/

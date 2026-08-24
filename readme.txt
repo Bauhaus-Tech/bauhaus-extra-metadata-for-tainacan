@@ -2,8 +2,8 @@
 Contributors: bauhaustech, marvila
 Tags: tainacan, metadata, sequential, id, numbering
 Requires at least: 5.5
-Tested up to: 6.7
-Requires PHP: 7.4
+Tested up to: 7.1
+Requires PHP: 8.2
 Stable tag: 1.0.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
