@@ -523,7 +523,7 @@ class Number_Assigner {
 	public function on_item_deleted( $post_id ) {
 		try {
 			$post = function_exists( 'get_post' ) ? get_post( $post_id ) : null;
-			if ( ! $post instanceof \WP_Post || $post->post_type !== $this->item_post_type() ) {
+			if ( ! $post instanceof \WP_Post || ! $this->is_tainacan_item_post_type( $post->post_type ) ) {
 				return;
 			}
 
@@ -551,20 +551,47 @@ class Number_Assigner {
 	}
 
 	/**
-	 * The Tainacan item post type, resolved defensively so unit tests and
-	 * degraded installs fall back to the canonical slug.
+	 * Whether a post type is a Tainacan item post type.
 	 *
-	 * @return string
+	 * Tainacan registers one item post type per collection —
+	 * `tnc_col_{collection_id}_item` (Entities\Collection::$db_identifier_prefix
+	 * + sufix) — plus the legacy canonical slug `tainacan-item`.
+	 *
+	 * @param mixed $post_type Post type to check.
+	 * @return bool
 	 */
-	private function item_post_type() {
+	public function is_tainacan_item_post_type( $post_type ) {
+		if ( ! is_string( $post_type ) || '' === $post_type ) {
+			return false;
+		}
+
+		if ( class_exists( '\Tainacan\Entities\Collection' ) ) {
+			$prefix = \Tainacan\Entities\Collection::$db_identifier_prefix;
+			$suffix = \Tainacan\Entities\Collection::$db_identifier_sufix;
+		} else {
+			$prefix = 'tnc_col_';
+			$suffix = '_item';
+		}
+
+		$prefix_len = strlen( $prefix );
+		$suffix_len = strlen( $suffix );
+
+		if ( strlen( $post_type ) > $prefix_len + $suffix_len
+			&& 0 === strncmp( $post_type, $prefix, $prefix_len )
+			&& 0 === substr_compare( $post_type, $suffix, -$suffix_len )
+			&& ctype_digit( substr( $post_type, $prefix_len, -$suffix_len ) ) ) {
+			return true;
+		}
+
 		if ( class_exists( '\Tainacan\Entities\Item' )
 			&& is_callable( array( '\Tainacan\Entities\Item', 'get_post_type' ) ) ) {
-			$post_type = call_user_func( array( '\Tainacan\Entities\Item', 'get_post_type' ) );
-			if ( is_string( $post_type ) && '' !== $post_type ) {
-				return $post_type;
+			$post_type_obj = call_user_func( array( '\Tainacan\Entities\Item', 'get_post_type' ) );
+			if ( is_string( $post_type_obj ) && '' !== $post_type_obj && $post_type === $post_type_obj ) {
+				return true;
 			}
 		}
-		return 'tainacan-item';
+
+		return 'tainacan-item' === $post_type;
 	}
 
 	/**

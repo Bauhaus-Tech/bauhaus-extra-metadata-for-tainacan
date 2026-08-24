@@ -43,11 +43,11 @@ class Cli {
 
 		$format = isset( $assoc_args['format'] ) ? $assoc_args['format'] : 'table';
 
-		// Tainacan stores each metadatum's type class in the _metadata_type
+		// Tainacan stores each metadatum's type class in the metadata_type
 		// postmeta key of its metadatum post.
 		$metadatum_ids = $wpdb->get_col(
 			$wpdb->prepare(
-				"SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_metadata_type' AND meta_value = %s",
+				"SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key = 'metadata_type' AND meta_value = %s",
 				Number_Assigner::METADATA_TYPE
 			)
 		);

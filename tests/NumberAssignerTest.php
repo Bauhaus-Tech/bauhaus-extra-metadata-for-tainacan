@@ -156,6 +156,18 @@ class NumberAssignerTest extends TestCase {
 		$this->assertSame( array(), $store->freed[55], 'stale candidate is removed from the list' );
 	}
 
+	public function test_delete_bookkeeping_recognizes_tainacan_per_collection_item_post_types() {
+		// Real Tainacan items are registered as one post type PER COLLECTION:
+		// tnc_col_{collection_id}_item. The assigner must recognize them all.
+		$assigner = new Number_Assigner( new Fake_Sequence_Store() );
+
+		$this->assertTrue( $assigner->is_tainacan_item_post_type( 'tnc_col_117200_item' ), 'per-collection item type must be recognized' );
+		$this->assertTrue( $assigner->is_tainacan_item_post_type( 'tainacan-item' ), 'canonical slug must stay recognized' );
+		$this->assertFalse( $assigner->is_tainacan_item_post_type( 'post' ) );
+		$this->assertFalse( $assigner->is_tainacan_item_post_type( 'tnc_col_abc_item' ), 'collection id must be numeric' );
+		$this->assertFalse( $assigner->is_tainacan_item_post_type( 'tnc_col_1_revision' ) );
+	}
+
 	public function test_free_numbers_merges_deleted_items_into_the_free_list() {
 		$store             = new Fake_Sequence_Store();
 		$store->high_water[55] = 6;
