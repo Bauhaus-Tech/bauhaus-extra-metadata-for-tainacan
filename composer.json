@@ -1,6 +1,6 @@
 {
     "name": "bauhaustech/bauhaus-extra-metadata-for-tainacan",
-    "description": "Extra metadata types for Tainacan, starting with an HTML rich-text type that supports bold, italic, lists and links.",
+    "description": "Automatic Sequential ID metadata for Tainacan.",
     "type": "wordpress-plugin",
     "license": "GPL-2.0-or-later",
     "require": {
@@ -13,6 +13,9 @@
         "test": "phpunit"
     },
     "config": {
-        "optimize-autoloader": true
+        "optimize-autoloader": true,
+        "platform": {
+            "php": "7.4.0"
+        }
     }
 }

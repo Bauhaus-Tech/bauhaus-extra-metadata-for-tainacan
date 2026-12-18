@@ -116,7 +116,7 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 		$value = $wpdb->get_var(
 			$wpdb->prepare(
 					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching --
-			"SELECT meta_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s LIMIT 1",
+			"SELECT meta_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s ORDER BY meta_id ASC LIMIT 1",
 				(int) $item_id,
 				(string) $metadatum_id
 			)
@@ -166,6 +166,11 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 		}
 
 		$item_metadata = new \Tainacan\Entities\Item_Metadata_Entity( $item, $metadatum );
+		if ( $item_metadata->is_multiple() ) {
+			$values    = $item_metadata->get_value_as_array();
+			$values[0] = $value;
+			$value     = $values;
+		}
 		$item_metadata->set_value( $value );
 
 		if ( $item_metadata->validate() ) {

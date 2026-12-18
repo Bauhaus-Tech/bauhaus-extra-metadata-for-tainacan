@@ -185,6 +185,7 @@ namespace Tainacan\Metadata_Types {
 				$this->component = $v; }
 			public function set_form_component( $v ) {
 				$this->form_component = $v; }
+			public function set_manage_multiple_input( $v ) {}
 			public function set_name( $v ) {
 				$this->name = $v; }
 			public function set_description( $v ) {

@@ -33,6 +33,7 @@ class Sequential_Id extends \Tainacan\Metadata_Types\Metadata_Type {
 		$this->set_primitive_type( 'string' );
 		$this->set_component( 'bauhaus-metadatum-sequential-id' );
 		$this->set_form_component( 'bauhaus-metadatum-form-sequential-id' );
+		$this->set_manage_multiple_input( true );
 		$this->set_name( __( 'Sequential ID', 'bauhaus-extra-metadata-for-tainacan' ) );
 		$this->set_description( __( 'An automatic, read-only identifier that counts up for each item, with an optional prefix/suffix and fixed number of digits.', 'bauhaus-extra-metadata-for-tainacan' ) );
 		$this->set_default_options(

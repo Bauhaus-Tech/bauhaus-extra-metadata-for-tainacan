@@ -4,8 +4,7 @@
  *
  * Usage: wp bemft audit-sequential-ids [--format=table|json]
  *
- * Imports and hand-edited values are stored verbatim, so duplicates are
- * possible; this command reports them per metadatum so they can be fixed.
+ * Reports duplicates in existing Sequential ID values per metadatum.
  *
  * @package Bauhaus\ExtraMetadataForTainacan
  */
@@ -32,7 +31,26 @@ class Cli {
 	}
 
 	/**
-	 * Audits every Sequential ID metadatum on the site.
+	 * Reports duplicate Sequential IDs across the selected site.
+	 *
+	 * Displays the metadatum ID, duplicated value, and matching item post IDs
+	 * for each result. This command reads the stored values for the audit.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--format=<format>]
+	 * : Format for displaying the results.
+	 * ---
+	 * default: table
+	 * options:
+	 *   - table
+	 *   - json
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp bemft audit-sequential-ids
+	 *     wp bemft audit-sequential-ids --format=json
 	 *
 	 * @param array $args       Positional args (unused).
 	 * @param array $assoc_args --format=table|json.

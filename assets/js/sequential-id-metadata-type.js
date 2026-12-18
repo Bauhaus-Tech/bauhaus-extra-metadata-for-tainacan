@@ -6,9 +6,8 @@
  *
  *  - bauhaus-metadatum-sequential-id      : the read-only value input. Shows the
  *    assigned identifier, or, for a not-yet-assigned item, a preview fetched from
- *    the plugin's REST endpoint with a note that it may change on save. It emits
- *    the empty string for unassigned items so the server assigns the authoritative
- *    number, and re-emits an existing value unchanged (sticky).
+ *    the plugin's REST endpoint with a note that it may change on save. The
+ *    component only displays values; assignment happens on the server.
  *  - bauhaus-metadatum-form-sequential-id : the options form (prefix, suffix,
  *    digits, start number, numbering strategy).
  *
@@ -19,6 +18,8 @@
  */
 ( function () {
 	'use strict';
+
+	const { __, _n, sprintf } = window.wp.i18n;
 
 	window.tainacan_extra_components = window.tainacan_extra_components || {};
 
@@ -38,43 +39,45 @@
 	// ---- Value input (read-only) ----
 
 	window.tainacan_extra_components[ 'bauhaus-metadatum-sequential-id' ] = {
+		inheritAttrs: false,
 		props: {
 			itemMetadatum: Object,
+			inputId: String,
 			value: [ String, Number, Array ],
 			disabled: {
 				type: Boolean,
 				default: false
 			}
 		},
-		emits: [
-			'update:value',
-			'blur',
-			'mobile-special-focus'
-		],
 		data: function () {
 			return {
-				display: '',
-				isPreview: false,
+				preview: '',
 				loading: false,
-				previewNote: 'Preview — the final number is assigned when you save and may change.',
-				duplicateWarning: ''
+				readOnlyNote: __( 'Read only. This ID is assigned automatically.', 'bauhaus-extra-metadata-for-tainacan' ),
+				previewNote: __( 'Preview only. The final ID is assigned when you save.', 'bauhaus-extra-metadata-for-tainacan' ),
+				duplicateWarnings: []
 			};
 		},
-		created: function () {
-			var current = ( this.value === null || this.value === undefined ) ? '' : String( this.value );
-
-			if ( current !== '' ) {
-				// Already assigned: show it and keep it (sticky across re-saves).
-				this.display = current;
-				this.isPreview = false;
-				this.$emit( 'update:value', current );
-				this.fetchDuplicateWarning( current );
-			} else {
-				// Not assigned yet: the server will assign on save. Submit empty so
-				// the preview is never mistaken for the authoritative value.
-				this.isPreview = true;
-				this.$emit( 'update:value', '' );
-				this.fetchPreview();
+		computed: {
+			identifiers: function () {
+				const values = Array.isArray( this.value ) ? this.value : [ this.value ];
+				return values.filter( value => value != null && value !== '' ).map( String );
+			},
+			isPreview: function () {
+				return this.identifiers.length === 0;
+			}
+		},
+		watch: {
+			identifiers: {
+				immediate: true,
+				handler: function ( values ) {
+					this.duplicateWarnings = [];
+					if ( values.length ) {
+						values.forEach( ( value, index ) => this.fetchDuplicateWarning( value, index, values ) );
+					} else {
+						this.fetchPreview();
+					}
+				}
 			}
 		},
 		methods: {
@@ -108,7 +111,7 @@
 					} )
 					.then( function ( data ) {
 						if ( data && typeof data.next === 'string' ) {
-							self.display = data.next;
+							self.preview = data.next;
 						}
 					} )
 					.catch( function () { /* preview is best-effort */ } )
@@ -116,7 +119,7 @@
 						self.loading = false;
 					} );
 			},
-			fetchDuplicateWarning: function ( value ) {
+			fetchDuplicateWarning: function ( value, index, identifiers ) {
 				var self = this;
 				var metadatumId = this.metadatumId();
 				if ( ! metadatumId || ! value ) {
@@ -137,26 +140,33 @@
 						return response.ok ? response.json() : null;
 					} )
 					.then( function ( data ) {
-						if ( data && data.other_items > 0 ) {
-							self.duplicateWarning = 'Warning: this identifier is also used by ' + data.other_items +
-								( data.other_items === 1 ? ' other item.' : ' other items.' );
+						if ( data && data.other_items > 0 && self.identifiers === identifiers ) {
+							self.duplicateWarnings[index] = sprintf(
+								/* translators: %d: Number of other items with this identifier. */
+								_n( 'This identifier is also used by %d other item.', 'This identifier is also used by %d other items.', data.other_items, 'bauhaus-extra-metadata-for-tainacan' ),
+								data.other_items
+							);
 						}
 					} )
 					.catch( function () { /* warning is best-effort */ } );
 			}
 		},
-		template:
-			'<div class="bauhaus-sequential-id-metadatum">' +
-				'<input' +
-					' type="text"' +
-					' class="input bauhaus-sequential-id-metadatum__input"' +
-					' readonly' +
-					' :disabled="disabled"' +
-					' :value="loading ? \'…\' : display"' +
-					' :aria-label="isPreview ? previewNote : \'\'">' +
-				'<p v-if="isPreview" class="help bauhaus-sequential-id-metadatum__note">{{ previewNote }}</p>' +
-				'<p v-if="duplicateWarning" class="help is-danger has-text-danger bauhaus-sequential-id-metadatum__warning">{{ duplicateWarning }}</p>' +
-			'</div>'
+		template: `
+			<div class="bauhaus-sequential-id-metadatum">
+				<div v-for="(identifier, index) in isPreview ? [preview] : identifiers" :key="index" class="control is-clearfix">
+					<input
+						:id="index === 0 ? inputId : undefined"
+						:aria-label="index > 0 ? itemMetadatum.metadatum.name : undefined"
+							:aria-describedby="inputId + '-help' + (duplicateWarnings[index] ? ' ' + inputId + '-warning-' + index : '')"
+						:disabled="disabled"
+						:value="isPreview && loading ? '…' : identifier"
+						class="input"
+						type="text"
+						readonly>
+					<p v-if="duplicateWarnings[index]" :id="inputId + '-warning-' + index" class="help is-danger">{{ duplicateWarnings[index] }}</p>
+				</div>
+					<p :id="inputId + '-help'" class="help">{{ isPreview ? previewNote : readOnlyNote }}</p>
+			</div>`
 	};
 
 	// ---- Options form ----
@@ -182,7 +192,12 @@
 				start: options.start !== undefined && options.start !== '' ? Number( options.start ) : 1,
 				strategy: options.strategy === 'gap' ? 'gap' : 'increment',
 				duplicatePolicy: ( options.duplicate_policy === 'reject' || options.duplicate_policy === 'reassign' ) ? options.duplicate_policy : 'allow',
-				duplicateCount: null
+				duplicateWarning: '',
+				incrementOption: __( 'Always increment (never reuse)', 'bauhaus-extra-metadata-for-tainacan' ),
+				gapOption: __( 'Fill gaps (reuse deleted numbers)', 'bauhaus-extra-metadata-for-tainacan' ),
+				allowOption: __( 'Allow duplicates', 'bauhaus-extra-metadata-for-tainacan' ),
+				rejectOption: __( 'Reject duplicate IDs', 'bauhaus-extra-metadata-for-tainacan' ),
+				reassignOption: __( 'Replace on collision with the next number', 'bauhaus-extra-metadata-for-tainacan' )
 			};
 		},
 		created: function () {
@@ -221,7 +236,11 @@
 					} )
 					.then( function ( data ) {
 						if ( data && data.count > 0 ) {
-							self.duplicateCount = data.count;
+							self.duplicateWarning = sprintf(
+								/* translators: %d: Number of identifiers that are used by multiple items. */
+								_n( '%d identifier is used by multiple items.', '%d identifiers are used by multiple items.', data.count, 'bauhaus-extra-metadata-for-tainacan' ),
+								data.count
+							);
 						}
 					} )
 					.catch( function () { /* badge is best-effort */ } );
@@ -245,8 +264,8 @@
 		},
 		template:
 			'<section class="bauhaus-sequential-id-form">' +
-				'<p v-if="duplicateCount" class="help is-danger has-text-danger bauhaus-sequential-id-form__warning">' +
-					'Warning: {{ duplicateCount }} duplicated identifier value(s) exist among items already using this field.' +
+					'<p v-if="duplicateWarning" class="help is-danger">' +
+						'{{ duplicateWarning }}' +
 				'</p>' +
 				'<b-field :label="label(\'prefix\')">' +
 					'<b-input v-model="prefix" name="prefix"></b-input>' +
@@ -262,15 +281,15 @@
 				'</b-field>' +
 				'<b-field :label="label(\'strategy\')" :message="help(\'strategy\')">' +
 					'<b-select v-model="strategy" name="strategy" expanded>' +
-						'<option value="increment">Always increment (never reuse)</option>' +
-						'<option value="gap">Fill gaps (reuse deleted numbers)</option>' +
+						'<option value="increment">{{ incrementOption }}</option>' +
+						'<option value="gap">{{ gapOption }}</option>' +
 					'</b-select>' +
 				'</b-field>' +
 				'<b-field :label="label(\'duplicate_policy\')" :message="help(\'duplicate_policy\')">' +
 					'<b-select v-model="duplicatePolicy" name="duplicate_policy" expanded>' +
-						'<option value="allow">Allow duplicates (accept values as typed)</option>' +
-						'<option value="reject">Reject saves/imports that collide</option>' +
-						'<option value="reassign">Replace on collision with the next number</option>' +
+						'<option value="allow">{{ allowOption }}</option>' +
+						'<option value="reject">{{ rejectOption }}</option>' +
+						'<option value="reassign">{{ reassignOption }}</option>' +
 					'</b-select>' +
 				'</b-field>' +
 			'</section>'

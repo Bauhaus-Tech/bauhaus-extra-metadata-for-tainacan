@@ -1,35 +1,35 @@
 === Bauhaus Extra Metadata for Tainacan ===
 Contributors: bauhaustech, marvila
 Tags: tainacan, metadata, sequential, id, numbering
-Requires at least: 5.5
-Tested up to: 7.1
-Requires PHP: 8.2
+Requires at least: 6.5
+Tested up to: 7.2
+Requires PHP: 7.4
 Stable tag: 1.0.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Automatic, concurrency-safe Sequential ID numbering for Tainacan items, with increment or fill-gaps strategies and duplicate auditing.
+Automatic, read-only Sequential IDs for Tainacan items, with increment or gap-filling strategies and duplicate auditing.
 
 == Description ==
 
-This add-on extends [Tainacan](https://tainacan.org/) with a **Sequential ID metadata type**: a read-only, automatic identifier for cataloguing and auto-numbering items. You configure a prefix, suffix, number of digits, and a start number (e.g. `AB00001XZ`), and each new item receives the next number automatically.
+This add-on extends the metadata types available in [Tainacan](https://tainacan.org/). Version 1.0.0 includes **Sequential ID**, an automatic identifier for cataloguing items. Configure a prefix, suffix, minimum digit count, and starting number to produce IDs such as `AB00001XZ`.
 
 Two numbering strategies are offered:
 
 * *Always increment* — never reuses a number, even after deletions.
-* *Fill gaps* — reuses the numbers freed by permanently deleted items (so if `AB0001` and `AB0004` are in use, the next assigned is `AB0002`, then `AB0003`, then `AB0005`). Freed numbers are kept in an internal free list, making assignment constant-time regardless of archive size; gaps created before the list existed are recovered automatically on first use.
+* *Fill gaps* — reuses the numbers freed by permanently deleted items, smallest first. An internal free list tracks available numbers.
 
 Every candidate number is checked against stored values before being issued, so values written out-of-band (imports, hand edits) above the counter are skipped instead of duplicated later.
 
-Numbers are assigned server-side under a lock, so concurrent saves never collide, and re-saving or re-importing an item never changes its number. A per-metadatum **Duplicates** policy decides what happens when a saved or imported value is already held by another item: accept it as typed (allow), refuse the save/import (reject), or replace it with the next free number (replace on collision). An always-on audit — warning badges in the editors, a REST endpoint, and `wp bemft audit-sequential-ids` — reports any duplicated identifiers.
+The item editor displays the ID in a read-only field that cataloguers can copy. An unnumbered item can show a preview before saving. The server assigns the final ID on the item's first save outside auto-draft or trash. An existing ID is replaced on save only when **Replace on collision** is active and another item holds the same identifier. Duplicate warnings appear in the editors, and the REST API and `wp bemft audit-sequential-ids` provide reports.
 
-This is an independent add-on developed by Bauhaus Tech. It is **not affiliated with, endorsed by, or part of** the Tainacan project.
+An independent add-on developed by Bauhaus Tech.
 
 = Features =
 
 * Sequential ID: automatic, read-only item numbering with a configurable prefix, suffix, digit count and start number.
-* Two numbering strategies — always increment (never reuse) or fill gaps (reuse freed numbers) — assigned in constant time, concurrency-safely on save.
-* Duplicate policies (allow / reject / replace on collision) enforced server-side on every write path: admin form, REST API and CSV import.
+* Two numbering strategies, with a stored counter and free list.
+* Per-field duplicate policies for saved and imported identifiers.
 * Duplicate audit: editor warning badges, REST endpoint and WP-CLI command.
 * Graceful overflow: numbers wider than the digit count simply grow (`AB99999` → `AB100000`).
 
@@ -44,22 +44,29 @@ This is an independent add-on developed by Bauhaus Tech. It is **not affiliated 
 
 = What happens if two items end up with the same identifier? =
 
-The plugin prevents this by default wherever it can: every issued number is verified against stored values, and the per-metadatum Duplicates policy can reject colliding saves/imports or replace colliding values with the next free number. Values typed or imported while the "allow" policy is active are reported by the audit (editor badges, REST endpoint, `wp bemft audit-sequential-ids`).
+The plugin checks a generated ID against stored values before assigning it. **Allow** accepts an ID supplied through an import or the REST API, and the audit reports duplicates. **Reject** refuses a colliding value during metadata validation. **Replace on collision** checks the stored ID on item save and assigns the next available ID if another item holds it.
 
 = Does it work with CSV import? =
 
-Yes. Items imported without a value receive their number automatically on save. If your CSV contains pre-existing identifiers, set the Duplicates policy to "reject" before importing to catch collisions row by row, or to "replace on collision" to have duplicates renumbered automatically.
+Items imported without an ID receive one on save. Use **Reject** to flag colliding CSV values during validation. With **Replace on collision**, a duplicate stored ID is replaced when the importer saves the item after writing its metadata. Saving the affected item in Tainacan also runs the replacement check.
 
 = I deleted items — do their numbers come back? =
 
 With the *fill gaps* strategy, yes: permanently deleted items' numbers are reused smallest-first. Trashed items keep their numbers reserved until the trash is emptied. With *always increment*, numbers are never reused.
 
+= How do I audit duplicate IDs with WP-CLI? =
+
+Run `wp bemft audit-sequential-ids` from your WordPress installation with Tainacan and this add-on active. The read-only audit scans every Sequential ID field on the selected site. It reports the field ID, each duplicated value, and the matching item post IDs. Use `--format=json` for JSON output or `wp help bemft audit-sequential-ids` for options and examples. A site with no Sequential ID fields prints an informational message in either format.
+
+== Screenshots ==
+
+1. An assigned Sequential ID appears in a read-only field in Tainacan's item editor.
+2. Configure the ID format, numbering strategy, and duplicate policy in the metadata settings.
+3. A new item shows a preview of the next available ID before it is saved.
+
 == Changelog ==
 
-= Unreleased =
-* Removed the Formatted Text metadata type (no longer used). Existing metadata of that type will appear as unsupported in Tainacan; their stored `[bauhaus_tnc_link]` token values render as raw text unless migrated.
-* Performance: fill-gaps numbering no longer scans every stored value on each assignment (O(n) per save, O(n²) across a bulk import). Freed numbers are now kept in a persisted, size-capped free list fed when items are permanently deleted, making assignment constant-time for both strategies; existing sequences are migrated once from their current values, so previously created gaps keep being reused. Measured: ~200x faster numbering at 50k values, flat cost regardless of archive size.
-* Duplicate handling: every candidate number is checked against stored values before being issued, so out-of-band values (imports, hand edits) above the counter are skipped instead of reissued later. New per-metadatum "Duplicates" option: allow (default), reject colliding saves/imports, or replace on collision with the next free number. Always-on duplicate audit: warning badges in the item and metadatum editors, a REST endpoint, and `wp bemft audit-sequential-ids`.
-
 = 1.0.0 =
-* Initial release. Adds the Formatted Text metadata type with a constrained editor (bold, italic, lists, links) and full link support that survives Tainacan's metadata sanitization, and the Sequential ID metadata type for concurrency-safe automatic item numbering (prefix/suffix/digits/start, with increment or gap-filling strategies).
+* Initial release of the Sequential ID metadata type with a read-only item editor field, configurable ID format, and automatic assignment.
+* Supports always-increment and gap-filling numbering, with a persisted list of IDs available for reuse.
+* Adds allow, reject, and replace-on-collision duplicate policies and duplicate auditing in the editor, REST API, and WP-CLI.

@@ -66,6 +66,9 @@ class Plugin {
 		// plugin load order.
 		$this->register_types_with_tainacan();
 
+		// Register our script version before Tainacan enqueues the handle.
+		add_action( 'admin_enqueue_scripts', array( $this->registry, 'register_admin_scripts' ) );
+
 		// Load type stylesheets and the editor on Tainacan admin pages only.
 		add_action( 'admin_enqueue_scripts', array( $this->registry, 'enqueue_admin_assets' ), 100 );
 

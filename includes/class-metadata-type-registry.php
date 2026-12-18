@@ -77,10 +77,27 @@ class Metadata_Type_Registry {
 	}
 
 	/**
-	 * Enqueues the types' stylesheets and, if any type needs it, the editor.
+	 * Registers the component scripts before Tainacan enqueues them.
 	 *
-	 * Gated on the Tainacan admin bundle being present so nothing loads on
-	 * unrelated admin screens.
+	 * @return void
+	 */
+	public function register_admin_scripts() {
+		foreach ( $this->registrations as $registration ) {
+			wp_register_script(
+				$registration->handle(),
+				$registration->script_url(),
+				array( 'wp-i18n' ),
+				self::asset_version( $registration->script_url() ),
+				true
+			);
+			wp_set_script_translations( $registration->handle(), 'bauhaus-extra-metadata-for-tainacan' );
+		}
+	}
+
+	/**
+	 * Enqueues the type stylesheets and any editor the types need.
+	 *
+	 * Styles and the editor load when the Tainacan admin bundle is present.
 	 *
 	 * @return void
 	 */
@@ -125,7 +142,7 @@ class Metadata_Type_Registry {
 
 	/**
 	 * Cache-busting version for an asset URL: plugin version plus the file's
-	 * modification time, so edited stylesheets reach editors without needing a
+	 * modification time, so edited scripts and styles reach editors without needing a
 	 * plugin version bump. Falls back to the plugin version if the file cannot
 	 * be located.
 	 *
