@@ -68,27 +68,11 @@ class Preview_Endpoint {
 	}
 
 	/**
-	 * Allows the preview only to users who can edit items in the metadatum's
-	 * collection.
-	 *
 	 * @param \WP_REST_Request $request Request.
 	 * @return bool
 	 */
 	public function permission_check( $request ) {
-		$metadatum = Sequential_Metadatum_Lookup::fetch_sequential( (int) $request['metadatum_id'] );
-		if ( null === $metadatum ) {
-			return false;
-		}
-
-		$collection_id = $metadatum->get_collection_id();
-		if ( is_numeric( $collection_id ) ) {
-			$collection = \Tainacan\Repositories\Collections::get_instance()->fetch( (int) $collection_id );
-			if ( $collection instanceof \Tainacan\Entities\Collection ) {
-				return $collection->user_can( 'edit_items' );
-			}
-		}
-
-		return current_user_can( 'edit_posts' );
+		return Sequential_Metadatum_Lookup::can_access( (int) $request['metadatum_id'] );
 	}
 
 	/**

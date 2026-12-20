@@ -23,25 +23,34 @@ defined( 'ABSPATH' ) || die( 'No script kiddies please!' );
  */
 class Duplicate_Auditor {
 
+	/** @var callable|null Item visibility check for REST. CLI audits all stored rows. */
+	private $can_read_item;
+
+	public function __construct( ?callable $can_read_item = null ) {
+		$this->can_read_item = $can_read_item;
+	}
+
 	/**
 	 * Every value assigned to more than one item, mapped to the item IDs holding it.
-	 *
-	 * One indexed-ish query over the metadatum's rows; grouping happens in PHP so
-	 * cost is linear in the number of stored values.
 	 *
 	 * @param int $metadatum_id Metadatum ID (the meta key).
 	 * @return array<string,int[]> Value => sorted list of item post IDs (>1 each).
 	 */
 	public function find_duplicates( $metadatum_id ) {
-		$grouped = $this->values_by_item( $metadatum_id );
-
-		$duplicates = array();
-		foreach ( $grouped as $value => $item_ids ) {
-			if ( count( $item_ids ) > 1 ) {
-				$duplicates[ $value ] = $item_ids;
-			}
+		$multiple = static function ( $ids ) {
+			return count( $ids ) > 1;
+		};
+		$duplicates = array_filter( $this->values_by_item( $metadatum_id ), $multiple );
+		if ( ! $this->can_read_item || ! $duplicates ) {
+			return $duplicates;
 		}
-		return $duplicates;
+
+		// Tainacan resolves item permissions from post metadata. Batch only candidate matches.
+		_prime_post_caches( array_merge( ...array_values( $duplicates ) ), false, true );
+		foreach ( $duplicates as $value => $ids ) {
+			$duplicates[ $value ] = array_values( array_filter( $ids, $this->can_read_item ) );
+		}
+		return array_filter( $duplicates, $multiple );
 	}
 
 	/**
@@ -57,6 +66,20 @@ class Duplicate_Auditor {
 	 */
 	public function others_with_value( $metadatum_id, $value, $exclude_item_id ) {
 		global $wpdb;
+		if ( $this->can_read_item ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check visibility against live matches.
+			$ids = $wpdb->get_col(
+				$wpdb->prepare(
+					"SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value = %s AND post_id != %d",
+					(string) $metadatum_id,
+					(string) $value,
+					(int) $exclude_item_id
+				)
+			);
+			_prime_post_caches( $ids, false, true );
+			return count( array_filter( $ids, $this->can_read_item ) );
+		}
+
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Audit must reflect live values; caching a duplicate report would be wrong.
 		$count = $wpdb->get_var(
 			$wpdb->prepare(

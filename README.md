@@ -71,7 +71,7 @@ Use the WordPress REST root and the numeric ID of a Sequential ID field.
 | `GET /bauhaus-extra-metadata/v1/sequential-id/<id>/duplicates` | `count` is the number of duplicated values, and `duplicates` maps the values to matching item IDs. An empty result has `duplicates: []`. |
 | `GET /bauhaus-extra-metadata/v1/sequential-id/<id>/duplicates?value=AB00001XZ&exclude_item=104` | `value` is the queried ID and `other_items` is the count of matching stored rows after excluding item `104`. The exclusion is optional. |
 
-Both routes require permission to edit items in the field's collection. For repository-level fields, the permission check uses WordPress's `edit_posts` capability.
+Both routes require read access to the field. For collection fields, you must also be able to read the collection and edit its items. For repository-level fields, you need Tainacan’s `tnc_rep_edit_metadata` capability. Duplicate reports and counts include only items you can read in collections where the field is visible to you.
 
 ## How fill gaps works
 
