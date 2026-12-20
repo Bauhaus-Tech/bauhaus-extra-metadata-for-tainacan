@@ -31,13 +31,29 @@ Each Sequential ID field has a **Duplicates** setting for values supplied by imp
 | **Reject** | Refuses a value during Tainacan metadata validation if another item holds it. The check excludes the item being edited. |
 | **Replace on collision** (`reassign`) | On a Tainacan item save, checks the item's first stored ID. If another item holds that ID, the plugin replaces it with the next available ID and preserves any additional values in the field. |
 
-Reject can report individual value errors during CSV imports. Replace on collision runs through the item-save hook, including import workflows that save the item after writing its metadata. To repair existing duplicates, choose **Replace on collision** and save the affected items.
+To repair existing duplicates, choose **Replace on collision** and save the affected items.
 
 ### Finding duplicate identifiers
 
 - The **item editor** displays a warning under an ID when another item holds that value.
 - The **metadata settings** display the count of duplicated values for that field.
 - The [WP-CLI audit](#wp-cli-audit) reports duplicates across the site. The [REST API](#rest-api) can report them for a single field.
+
+## Import and export
+
+### CSV import
+
+1. Activate the add-on on the destination site and create a **Sequential ID** field in the destination collection. For a migration, copy the ID format, starting number, numbering strategy, and duplicate policy from the source field.
+2. In Tainacan's CSV importer, map the ID column to that field. The importer's automatic **Create metadatum** option treats the exported `sequential_id` column type as ordinary **Text**.
+3. To generate IDs for new items, leave the ID column unmapped or leave individual cells blank. Those items receive an ID on save.
+
+The [duplicate policy](#duplicate-policy) controls what happens if an imported ID is already in use. With **Reject**, Tainacan logs an error and skips the colliding value. The rest of the row can still import. With **Replace on collision**, the plugin assigns a new ID when the importer saves the item after writing its metadata.
+
+### CSV and XLSX export
+
+Tainacan's CSV and XLSX exporters include the stored IDs when you export without a metadata mapper. If you select a mapper such as Dublin Core, map the **Sequential ID** field to the element you want to export, such as `dc:identifier`.
+
+When opening a CSV in a spreadsheet, import the ID column as text to preserve leading zeros in values such as `00007`. Tainacan's CSV and XLSX exporters write the literal value `0` as a blank cell.
 
 ## WP-CLI audit
 

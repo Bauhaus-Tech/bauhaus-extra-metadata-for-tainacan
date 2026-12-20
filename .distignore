@@ -7,10 +7,10 @@
 /.github
 /.gitignore
 /.distignore
+/.local-dev
 /.wordpress-org
 /README.md
 /bin
-/docs
 /team
 /tests
 /build

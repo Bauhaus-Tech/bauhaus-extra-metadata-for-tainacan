@@ -68,9 +68,19 @@ Both routes require read access to the field. For collection fields, you must al
 
 == Frequently Asked Questions ==
 
-= Does it work with CSV import? =
+= How do I import Sequential IDs from a CSV? =
 
-Items imported without an ID receive one on save. Use **Reject** to flag colliding CSV values during validation. With **Replace on collision**, a duplicate stored ID is replaced when the importer saves the item after writing its metadata. Saving the affected item in Tainacan also runs the replacement check.
+Activate the add-on on the destination site, create a **Sequential ID** field in the destination collection, and map the CSV column to that field. The importer's automatic **Create metadatum** option treats the exported `sequential_id` column type as ordinary **Text**. For a migration, copy the ID format, starting number, numbering strategy, and duplicate policy from the source field.
+
+To generate IDs for new items, leave the ID column unmapped or leave individual cells blank. Those items receive an ID on save.
+
+With **Allow** (default), the importer keeps supplied IDs, including duplicates. **Reject** logs an error and skips the colliding value. The rest of the row can still import. With **Replace on collision**, the plugin assigns a new ID when the importer saves the item after writing its metadata.
+
+= How do I export Sequential IDs? =
+
+Tainacan's CSV and XLSX exporters include the stored IDs when you export without a metadata mapper. If you select a mapper such as Dublin Core, map the **Sequential ID** field to the element you want to export, such as `dc:identifier`.
+
+When opening a CSV in a spreadsheet, import the ID column as text to preserve leading zeros in values such as `00007`. Tainacan's CSV and XLSX exporters write the literal value `0` as a blank cell.
 
 = I deleted items — do their numbers come back? =
 
