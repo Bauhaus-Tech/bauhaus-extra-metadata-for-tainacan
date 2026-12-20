@@ -119,9 +119,10 @@ interface Sequence_Store {
 	/**
 	 * Runs a callback while holding an exclusive lock named by $key.
 	 *
-	 * @param string   $key      Lock name (per sequence).
-	 * @param callable $callback Critical section; its return value is returned.
-	 * @return mixed
+	 * @param string     $key          Lock name (per sequence).
+	 * @param callable   $callback     Critical section; its return value is returned.
+	 * @param float|null $wait_seconds Remaining acquisition time in seconds, updated by reference.
+	 * @return mixed Callback result, or WP_Error if the lock was unavailable.
 	 */
-	public function run_locked( $key, callable $callback );
+	public function run_locked( $key, callable $callback, &$wait_seconds = null );
 }

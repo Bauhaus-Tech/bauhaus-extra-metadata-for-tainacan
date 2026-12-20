@@ -100,44 +100,58 @@ msgstr ""
 msgid "Not a Sequential ID metadatum."
 msgstr ""
 
-#: assets/js/sequential-id-metadata-type.js:56
+#. translators: %d: Saved item ID.
+#: assets/js/sequential-id-metadata-type.js:40
+#, js-format
+msgid "Item #%d was saved, but some identifiers could not be generated."
+msgstr ""
+
+#: assets/js/sequential-id-metadata-type.js:44
+msgid "Numbering was temporarily unavailable for the following fields."
+msgstr ""
+
+#: assets/js/sequential-id-metadata-type.js:53
+msgid "Save the item again to retry. Identifiers already assigned will be preserved."
+msgstr ""
+
+#: assets/js/sequential-id-metadata-type.js:95
 msgid "Read only. This ID is assigned automatically."
 msgstr ""
 
-#: assets/js/sequential-id-metadata-type.js:57
+#: assets/js/sequential-id-metadata-type.js:96
 msgid "Preview only. The final ID is assigned when you save."
 msgstr ""
 
 #. translators: %d: Number of other items with this identifier.
-#: assets/js/sequential-id-metadata-type.js:146
+#: assets/js/sequential-id-metadata-type.js:185
 #, js-format
 msgid "This identifier is also used by %d other item."
 msgid_plural "This identifier is also used by %d other items."
 msgstr[0] ""
 msgstr[1] ""
 
-#: assets/js/sequential-id-metadata-type.js:196
+#: assets/js/sequential-id-metadata-type.js:235
 msgid "Always increment (never reuse)"
 msgstr ""
 
-#: assets/js/sequential-id-metadata-type.js:197
+#: assets/js/sequential-id-metadata-type.js:236
 msgid "Fill gaps (reuse deleted numbers)"
 msgstr ""
 
-#: assets/js/sequential-id-metadata-type.js:198
+#: assets/js/sequential-id-metadata-type.js:237
 msgid "Allow duplicates"
 msgstr ""
 
-#: assets/js/sequential-id-metadata-type.js:199
+#: assets/js/sequential-id-metadata-type.js:238
 msgid "Reject duplicate IDs"
 msgstr ""
 
-#: assets/js/sequential-id-metadata-type.js:200
+#: assets/js/sequential-id-metadata-type.js:239
 msgid "Replace on collision with the next number"
 msgstr ""
 
 #. translators: %d: Number of identifiers that are used by multiple items.
-#: assets/js/sequential-id-metadata-type.js:241
+#: assets/js/sequential-id-metadata-type.js:280
 #, js-format
 msgid "%d identifier is used by multiple items."
 msgid_plural "%d identifiers are used by multiple items."

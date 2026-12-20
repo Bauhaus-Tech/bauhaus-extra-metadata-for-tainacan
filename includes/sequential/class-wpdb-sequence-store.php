@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || die( 'No script kiddies please!' );
 class Wpdb_Sequence_Store implements Sequence_Store {
 
 	/**
-	 * Seconds to wait for the advisory lock before proceeding best-effort.
+	 * Default wait for standalone operations such as deletion bookkeeping.
 	 *
 	 * @var int
 	 */
@@ -161,26 +161,44 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * Uses a MySQL advisory lock. If the lock cannot be acquired within the
-	 * timeout the callback still runs (best-effort) rather than failing the item
-	 * save; collisions under such contention are made unlikely by the idempotency
-	 * check inside the callback.
-	 *
-	 * @param string   $key      Lock name.
-	 * @param callable $callback Critical section.
-	 * @return mixed
+	 * @param string     $key          Lock name.
+	 * @param callable   $callback     Critical section.
+	 * @param float|null $wait_seconds Remaining acquisition time in seconds, updated by reference.
+	 * @return mixed Callback result, or WP_Error if the lock was unavailable.
 	 */
-	public function run_locked( $key, callable $callback ) {
+	public function run_locked( $key, callable $callback, &$wait_seconds = null ) {
 		global $wpdb;
 		$name = substr( 'bemft_' . $key, 0, 64 );
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- MySQL advisory lock; nothing to cache.
-				$wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $name, self::LOCK_TIMEOUT ) );
+		// MySQL accepts whole seconds. For a fractional remainder, retry only
+		// busy locks with short pauses. Always try once, even with no wait left.
+		$remaining = max( 0, $wait_seconds ?? self::LOCK_TIMEOUT );
+		$deadline  = hrtime( true ) + $remaining * 1e9;
+		do {
+			$timeout = (int) $remaining;
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- MySQL advisory lock; nothing to cache.
+			$acquired  = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $name, $timeout ) );
+			$remaining = max( 0, ( $deadline - hrtime( true ) ) / 1e9 );
+			if ( '0' !== $acquired && 0 !== $acquired ) {
+				break;
+			}
+			if ( $timeout > 0 || $remaining <= 0 ) {
+				$wait_seconds = 0;
+				return new \WP_Error( 'timeout', 'Sequence lock unavailable within the wait budget.' );
+			}
+			usleep( (int) min( 50000, $remaining * 1e6 ) );
+		} while ( true );
+
+		$wait_seconds = $remaining;
+		if ( '1' !== $acquired && 1 !== $acquired ) {
+			return new \WP_Error( 'error', 'Database error acquiring the sequence lock.' );
+		}
+
 		try {
 			return $callback();
 		} finally {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- MySQL advisory lock; nothing to cache.
-						$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) );
+			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) );
 		}
 	}
 

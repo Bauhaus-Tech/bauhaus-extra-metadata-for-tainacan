@@ -16,6 +16,10 @@ Sequential ID builds an identifier from a prefix, a zero-padded number, and a su
 
 The item editor shows a read-only field that catalogers can select and copy. An item awaiting assignment shows a preview when the next ID is available. The preview reserves no number, so the assigned ID can differ if another item is saved first.
 
+All Sequential ID fields share one second of lock waiting per item save. Once that time runs out, the plugin still tries each remaining field without waiting. If a lock is unavailable, the item saves and the editor lists the affected fields in one error message. Saving again retries assignment.
+
+With `WP_DEBUG` enabled, the plugin logs one line per failed field. WordPress directs these entries to `wp-content/debug.log` when `WP_DEBUG_LOG` is true or to the path specified by `WP_DEBUG_LOG`. Otherwise, PHP uses its configured error log. The `[bauhaus-extra-metadata][sequential-id]` prefix is followed by JSON containing the event, item ID, metadata ID and name, cause, and retry information.
+
 Each Sequential ID field has its own sequence and offers two numbering strategies.
 
 - **Always increment** starts with the counter plus one, or the configured starting number if it is higher, and skips any candidates already in use. Permanent deletions leave the counter at its current value.
@@ -115,7 +119,7 @@ On the first assignment, the plugin scans existing values to initialize the stat
 | Items `AB00001`–`AB00010` exist; item #5 is permanently deleted | `5` enters the free list. Next saved item gets `AB00005`; the one after gets `AB00011` (fresh past the high-water mark). |
 | Items 2, 7 and 9 are deleted (in that order) | Free list `[2, 7, 9]`. The next three assignments get 2, 7, 9 — smallest first regardless of deletion order — then fresh numbers again. |
 | An item is moved to trash | The item keeps its ID until permanent deletion. Restoring it retains the existing ID. |
-| Two saves compete for the next ID | An acquired MySQL advisory lock serializes assignment for the field. If the lock is unavailable, the stored-value check still runs during assignment. |
+| Two saves compete for the next ID | A MySQL advisory lock serializes assignment for the field. If the lock is unavailable, the item saves without a new ID. The plugin retries assignment on the next eligible save. |
 | An import adds `AB00500` while the counter is at 20 | Both strategies check candidates against stored values. When the counter reaches 500, the assigner skips the occupied ID and tries the next number. |
 | Number grows beyond the digit count (`AB99999`) | The ID grows to fit the number, such as `AB100000`. |
 | A deleted item had multiple values for the metadatum | Every parseable value is pooled once (duplicates collapse). |

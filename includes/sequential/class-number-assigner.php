@@ -22,9 +22,9 @@
  * against stored values. Fill gaps checks a capped free list before issuing a
  * fresh number. Initialization scans existing values to seed the state.
  *
- * The assignment orchestration (assign()) depends only on the Sequence_Store
+ * The assignment orchestration (try_assign()) depends only on the Sequence_Store
  * seam and the pure strategies, so it is unit-tested directly. on_insert() and
- * on_item_deleted() are the thin, WordPress/Tainacan-coupled glue.
+ * on_item_deleted() are the WordPress/Tainacan integration points.
  *
  * @package Bauhaus\ExtraMetadataForTainacan
  */
@@ -37,6 +37,9 @@ defined( 'ABSPATH' ) || die( 'No script kiddies please!' );
  * Computes and persists sequence numbers on item save.
  */
 class Number_Assigner {
+
+	/** Total seconds available for lock acquisition across one item save. */
+	const LOCK_WAIT_SECONDS = 1;
 
 	/**
 	 * Fully-qualified class name of the Sequential ID metadata type (stored as a
@@ -77,6 +80,9 @@ class Number_Assigner {
 	 */
 	private $assigning = false;
 
+	/** @var array Pending REST save errors by item and metadatum ID. */
+	private $lock_errors = array();
+
 	/**
 	 * Per-request cache of a collection's Sequential ID metadata, keyed by
 	 * collection id. Avoids re-querying metadata definitions on every item save
@@ -113,6 +119,25 @@ class Number_Assigner {
 	}
 
 	/**
+	 * Report lock failures only to the saving editor and only for readable fields.
+	 */
+	public function add_lock_errors( $data, $item, $request ) {
+		$item_id = (int) $item->get_id();
+		if ( empty( $this->lock_errors[ $item_id ] ) || ! in_array( $request->get_method(), array( 'POST', 'PUT', 'PATCH' ), true ) || ! $item->can_edit() ) {
+			return $data;
+		}
+
+		foreach ( $this->lock_errors[ $item_id ] as $field_id => $name ) {
+			$can_read = Sequential_Metadatum_Lookup::item_read_check( $field_id );
+			if ( $can_read( $item_id ) ) {
+				$data['bemft_sequence_lock_errors'][ $field_id ] = $name;
+			}
+		}
+		unset( $this->lock_errors[ $item_id ] );
+		return $data;
+	}
+
+	/**
 	 * Handles a repository insert: assigns numbers for the item's Sequential ID
 	 * metadata. Thin WordPress/Tainacan glue around assign().
 	 *
@@ -146,16 +171,35 @@ class Number_Assigner {
 		}
 
 		$this->assigning = true;
+		$wait_seconds    = self::LOCK_WAIT_SECONDS;
+		unset( $this->lock_errors[ $item_id ] );
 		try {
 			foreach ( $sequential as $metadatum ) {
 				try {
 					$options = Sequence_Options::from_array( $metadatum->get_metadata_type_options() );
-					$this->assign( $item_id, (int) $metadatum->get_id(), $options );
+					$result  = $this->try_assign( $item_id, (int) $metadatum->get_id(), $options, $wait_seconds );
+					if ( ! ( $result instanceof \WP_Error ) ) {
+						continue;
+					}
 				} catch ( \Throwable $e ) {
-					// A sequence failure must never break the item save; the item
-					// keeps no value and will be retried on its next save (the
-					// idempotency check only skips items that already have one).
-					$this->log( 'assignment failed for metadatum ' . $metadatum->get_id() . ': ' . $e->getMessage() );
+					// A sequence failure must never break the item save.
+					$result = $e;
+				}
+
+				$field_id    = (int) $metadatum->get_id();
+				$name        = $metadatum->get_name();
+				$lock_failed = $result instanceof \WP_Error;
+				$this->log( array(
+					'event'          => $lock_failed ? 'sequence_lock_failed' : 'assignment_failed',
+					'item_id'        => $item_id,
+					'metadatum_id'   => $field_id,
+					'metadatum_name' => $name,
+					'reason'         => $lock_failed ? $result->get_error_code() : $result->getMessage(),
+					'retry'          => 'next_save',
+				) );
+				if ( $lock_failed && wp_is_rest_endpoint() ) {
+					$this->lock_errors[ $item_id ][ $field_id ] = $name;
+					add_filter( 'tainacan-api-items-prepare-for-response', array( $this, 'add_lock_errors' ), 10, 3 );
 				}
 			}
 		} finally {
@@ -201,14 +245,14 @@ class Number_Assigner {
 	}
 
 	/**
-	 * Logs a message when WP_DEBUG is on.
+	 * Log one JSON record using the destination configured by WordPress or PHP.
 	 *
-	 * @param string $message Message.
+	 * @param array $message Event details.
 	 * @return void
 	 */
 	private function log( $message ) {
 		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-			error_log( '[bauhaus-extra-metadata][sequential-id] ' . $message ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+			error_log( '[bauhaus-extra-metadata][sequential-id] ' . wp_json_encode( $message, JSON_UNESCAPED_UNICODE ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 		}
 	}
 
@@ -216,7 +260,7 @@ class Number_Assigner {
 	 * Assigns the next number to an item's metadatum, if it has none yet.
 	 *
 	 * Runs under a per-sequence lock. Returns the assigned number, or null when
-	 * the item already had a value (idempotent no-op).
+	 * the lock is unavailable or the item already has an ID it can keep.
 	 *
 	 * @param int              $item_id      Item post ID.
 	 * @param int              $metadatum_id Metadatum ID.
@@ -224,26 +268,30 @@ class Number_Assigner {
 	 * @return int|null
 	 */
 	public function assign( $item_id, $metadatum_id, Sequence_Options $options ) {
-		$store = $this->store;
+		$wait_seconds = self::LOCK_WAIT_SECONDS;
+		$result       = $this->try_assign( $item_id, $metadatum_id, $options, $wait_seconds );
+		return $result instanceof \WP_Error ? null : $result;
+	}
 
+	/** Existing IDs are sticky unless the replacement policy detects a collision. */
+	private function needs_assignment( $item_id, $metadatum_id, Sequence_Options $options ) {
+		$existing = $this->store->stored_value( $item_id, $metadatum_id );
+		return null === $existing || '' === $existing ||
+			( $options->reassigns_duplicates() && $this->store->used_by_other( $metadatum_id, $existing, $item_id ) );
+	}
+
+	/** Skip unchanged IDs before waiting, then recheck under the lock before writing. */
+	private function try_assign( $item_id, $metadatum_id, Sequence_Options $options, &$wait_seconds ) {
+		if ( ! $this->needs_assignment( $item_id, $metadatum_id, $options ) ) {
+			return null;
+		}
+
+		$store = $this->store;
 		return $store->run_locked(
 			'seqid_' . $metadatum_id,
 			function () use ( $store, $item_id, $metadatum_id, $options ) {
-				$existing = $store->stored_value( $item_id, $metadatum_id );
-
-				if ( null !== $existing && '' !== $existing ) {
-					if ( ! $options->reassigns_duplicates() ) {
-						return null;
-					}
-
-					// Reassign policy: leave the item alone unless its value is
-					// duplicated — i.e. some OTHER item holds the exact same value
-					// (typically an import artifact). The colliding copy was never a
-					// legitimate unique issue, so nothing goes back to the free list;
-					// the item simply gets the next number instead.
-					if ( ! $store->used_by_other( $metadatum_id, $existing, $item_id ) ) {
-						return null;
-					}
+				if ( ! $this->needs_assignment( $item_id, $metadatum_id, $options ) ) {
+					return null;
 				}
 
 				if ( $options->fills_gaps() ) {
@@ -256,7 +304,8 @@ class Number_Assigner {
 				$store->assign( $item_id, $metadatum_id, Sequence_Format::format( $next, $options ) );
 
 				return $next;
-			}
+			},
+			$wait_seconds
 		);
 	}
 
@@ -512,7 +561,7 @@ class Number_Assigner {
 				$this->free_numbers( $metadatum_id, $options, (array) $values );
 			}
 		} catch ( \Throwable $e ) {
-			$this->log( 'delete bookkeeping failed for post ' . $post_id . ': ' . $e->getMessage() );
+			$this->log( array( 'event' => 'delete_bookkeeping_failed', 'item_id' => $post_id, 'reason' => $e->getMessage() ) );
 		}
 	}
 

@@ -23,6 +23,45 @@
 
 	window.tainacan_extra_components = window.tainacan_extra_components || {};
 
+	// The editor may navigate away after saving, so report failures at app level.
+	window.tainacan_extra_plugins = window.tainacan_extra_plugins || {};
+	window.tainacan_extra_plugins.bemftSequenceErrors = {
+		install: function ( app ) {
+			const globals = app.config.globalProperties;
+			globals.$store.subscribe( function ( { type, payload } ) {
+				if ( type !== 'item/setItem' || ! payload || ! payload.bemft_sequence_lock_errors ) {
+					return;
+				}
+				// Buefy renders the message as HTML. Keep field names and translations as text.
+				const message = document.createElement( 'div' );
+				const title = document.createElement( 'strong' );
+				title.textContent = sprintf(
+					/* translators: %d: Saved item ID. */
+					__( 'Item #%d was saved, but some identifiers could not be generated.', 'bauhaus-extra-metadata-for-tainacan' ),
+					Number( payload.id )
+				);
+				const details = document.createElement( 'p' );
+				details.textContent = __( 'Numbering was temporarily unavailable for the following fields.', 'bauhaus-extra-metadata-for-tainacan' );
+				const list = document.createElement( 'ul' );
+				list.style.listStyle = 'disc inside';
+				for ( const name of Object.values( payload.bemft_sequence_lock_errors ) ) {
+					const field = document.createElement( 'li' );
+					field.textContent = name;
+					list.appendChild( field );
+				}
+				const retry = document.createElement( 'p' );
+				retry.textContent = __( 'Save the item again to retry. Identifiers already assigned will be preserved.', 'bauhaus-extra-metadata-for-tainacan' );
+				message.append( title, details, list, retry );
+				globals.$buefy.snackbar.open( {
+					type: 'is-danger',
+					message: message.innerHTML,
+					indefinite: true,
+					queue: false
+				} );
+			} );
+		}
+	};
+
 	/**
 	 * Base URL of the WordPress REST API (…/wp-json/), derived from Tainacan's
 	 * localized wp_api_url (…/wp-json/wp/v2/).

@@ -58,7 +58,7 @@ class Fake_Sequence_Store implements Sequence_Store {
 	public function assign( $item_id, $metadatum_id, $value ) {
 		$this->assigned[ $item_id ][ $metadatum_id ] = $value;
 	}
-	public function run_locked( $key, callable $callback ) {
+	public function run_locked( $key, callable $callback, &$wait_seconds = null ) {
 		++$this->lock_calls;
 		return $callback();
 	}
@@ -271,6 +271,7 @@ class NumberAssignerTest extends TestCase {
 
 		$this->assertNull( $assigner->assign( 500, 55, $this->options() ) );
 		$this->assertSame( 'AB0009', $store->assigned[500][55], 'existing value is untouched' );
+		$this->assertSame( 0, $store->lock_calls, 'An unchanged ID must not consume another field’s wait budget.' );
 	}
 
 	public function test_reassign_replaces_a_colliding_value_with_the_next_number() {
@@ -295,6 +296,7 @@ class NumberAssignerTest extends TestCase {
 		$opts     = $this->options( array( 'duplicate_policy' => 'reassign' ) );
 
 		$this->assertNull( $assigner->assign( 500, 55, $opts ), 'reassign must not renumber legitimately unique values' );
+		$this->assertSame( 0, $store->lock_calls );
 		$this->assertSame( 'AB0009', $store->assigned[500][55] );
 		$this->assertSame( 9, $store->high_water[55] );
 	}
