@@ -78,7 +78,6 @@ class Cli {
 
 		$auditor    = new Duplicate_Auditor();
 		$rows       = array();
-		$total_dups = 0;
 		$total_vals = 0;
 
 		foreach ( $metadatum_ids as $metadatum_id ) {
@@ -87,9 +86,7 @@ class Cli {
 				continue;
 			}
 
-			$values_affected = 0;
 			foreach ( $duplicates as $value => $item_ids ) {
-				++$values_affected;
 				$total_vals += count( $item_ids );
 				$rows[]      = array(
 					'metadatum' => (int) $metadatum_id,
@@ -97,13 +94,12 @@ class Cli {
 					'items'     => implode( ', ', $item_ids ),
 				);
 			}
-			$total_dups += $values_affected;
 
 			\WP_CLI::warning(
 				sprintf(
 					'Metadatum %d: %d duplicated value(s).',
 					(int) $metadatum_id,
-					$values_affected
+					count( $duplicates )
 				)
 			);
 		}
@@ -122,7 +118,7 @@ class Cli {
 		\WP_CLI::line(
 			sprintf(
 				'%d duplicated value(s) across %d item(s).',
-				$total_dups,
+				count( $rows ),
 				$total_vals
 			)
 		);

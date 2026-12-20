@@ -45,16 +45,6 @@ class Duplicate_Auditor {
 	}
 
 	/**
-	 * How many distinct values are duplicated for this metadatum.
-	 *
-	 * @param int $metadatum_id Metadatum ID.
-	 * @return int
-	 */
-	public function count_duplicates( $metadatum_id ) {
-		return count( $this->find_duplicates( $metadatum_id ) );
-	}
-
-	/**
 	 * How many *other* items hold the given value (excluding one item).
 	 *
 	 * Backs the per-item warning badge and the duplicate policies: a value held

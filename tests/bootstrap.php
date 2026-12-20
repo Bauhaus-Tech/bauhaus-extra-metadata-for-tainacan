@@ -2,7 +2,7 @@
 /**
  * Test bootstrap: lightweight stubs for the WordPress + Tainacan surfaces the
  * plugin touches, so its logic can be unit-tested in pure PHP with no WordPress
- * install. DOMDocument is native to PHP and needs no stubbing.
+ * install.
  *
  * @package Bauhaus\ExtraMetadataForTainacan
  */

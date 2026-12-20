@@ -27,26 +27,6 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * @param int $item_id      Item post ID.
-	 * @param int $metadatum_id Metadatum ID.
-	 * @return bool
-	 */
-	public function already_assigned( $item_id, $metadatum_id ) {
-		global $wpdb;
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- idempotency and collision checks must see live data.
-		$value = $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT meta_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s LIMIT 1",
-				(int) $item_id,
-				(string) $metadatum_id
-			)
-		);
-		return null !== $value && '' !== $value;
-	}
-
-	/**
-	 * {@inheritDoc}
-	 *
 	 * Includes values from trashed items (their postmeta survives), so a trashed
 	 * item's number is treated as in use and not reused — only permanent deletion
 	 * frees it.
@@ -245,9 +225,7 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * Exact match on meta_key + meta_value, backed by WordPress's meta lookup,
-	 * so cost does not grow with how many numbers were ever issued beyond one
-	 * index seek.
+	 * Checks the candidate against stored metadata using the field key and value.
 	 *
 	 * @param int    $metadatum_id Metadatum ID.
 	 * @param string $value        Composed value.

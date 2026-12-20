@@ -48,25 +48,16 @@ class Type_Registration {
 	private $style_url;
 
 	/**
-	 * Whether this type needs the WordPress rich-text editor (TinyMCE) loaded.
-	 *
-	 * @var bool
+	 * @param string      $class_name Metadata_Type subclass FQCN.
+	 * @param string      $handle     Unique script/style handle.
+	 * @param string      $script_url Absolute URL to the admin JS.
+	 * @param string|null $style_url  Absolute URL to the admin CSS, or null.
 	 */
-	private $requires_editor;
-
-	/**
-	 * @param string      $class_name      Metadata_Type subclass FQCN.
-	 * @param string      $handle          Unique script/style handle.
-	 * @param string      $script_url      Absolute URL to the admin JS.
-	 * @param string|null $style_url       Absolute URL to the admin CSS, or null.
-	 * @param bool        $requires_editor Whether the type needs TinyMCE.
-	 */
-	public function __construct( $class_name, $handle, $script_url, $style_url = null, $requires_editor = false ) {
-		$this->class_name      = $class_name;
-		$this->handle          = $handle;
-		$this->script_url      = $script_url;
-		$this->style_url       = $style_url;
-		$this->requires_editor = (bool) $requires_editor;
+	public function __construct( $class_name, $handle, $script_url, $style_url = null ) {
+		$this->class_name = $class_name;
+		$this->handle     = $handle;
+		$this->script_url = $script_url;
+		$this->style_url  = $style_url;
 	}
 
 	/**
@@ -95,12 +86,5 @@ class Type_Registration {
 	 */
 	public function style_url() {
 		return $this->style_url;
-	}
-
-	/**
-	 * @return bool
-	 */
-	public function requires_editor() {
-		return $this->requires_editor;
 	}
 }

@@ -12,26 +12,52 @@ Automatic, read-only Sequential IDs for Tainacan items, with increment or gap-fi
 
 == Description ==
 
-This add-on extends the metadata types available in [Tainacan](https://tainacan.org/). Version 1.0.0 includes **Sequential ID**, an automatic identifier for cataloguing items. Configure a prefix, suffix, minimum digit count, and starting number to produce IDs such as `AB00001XZ`.
+An independent add-on by Bauhaus Tech that extends the metadata types available in [Tainacan](https://tainacan.org/). Version 1.0.0 includes **Sequential ID**.
 
-Two numbering strategies are offered:
+Configure a prefix, suffix, minimum digit count, and starting number to produce identifiers such as `AB00001XZ`. The server assigns the identifier on the item's first save as a draft, published, private, pending, or scheduled item. The item editor displays a read-only field that cataloguers can select and copy. An item awaiting assignment can show a preview. The preview reserves no number, so the final ID can differ if another item is saved first.
 
-* *Always increment* — never reuses a number, even after deletions.
-* *Fill gaps* — reuses the numbers freed by permanently deleted items, smallest first. An internal free list tracks available numbers.
+= Numbering strategies =
 
-Every candidate number is checked against stored values before being issued, so values written out-of-band (imports, hand edits) above the counter are skipped instead of duplicated later.
+* **Always increment** starts at the counter plus one, or the configured starting number if it is higher. Permanent deletions leave the counter in place.
+* **Fill gaps** reuses the smallest available number from the free list. Permanent item deletions can return numbers to the list, which holds up to 10,000 entries. Trashed items keep their IDs.
 
-The item editor displays the ID in a read-only field that cataloguers can copy. An unnumbered item can show a preview before saving. The server assigns the final ID on the item's first save outside auto-draft or trash. An existing ID is replaced on save only when **Replace on collision** is active and another item holds the same identifier. Duplicate warnings appear in the editors, and the REST API and `wp bemft audit-sequential-ids` provide reports.
+Each field has its own sequence. Both strategies check formatted candidates against stored IDs before assignment, and numbers wider than the configured digit count grow to fit. On first assignment, the plugin uses existing matching IDs to initialize the counter and, for **Fill gaps**, to recover available numbers.
 
-An independent add-on developed by Bauhaus Tech.
+= Duplicate policy =
 
-= Features =
+* **Allow** (default) stores IDs supplied by imports or the REST API.
+* **Reject** refuses a value during metadata validation if another item holds it. The check excludes the item being edited.
+* **Replace on collision** checks the first stored ID when the item is saved. If another item holds that ID, the plugin assigns the next available one and preserves any additional values in the field.
 
-* Sequential ID: automatic, read-only item numbering with a configurable prefix, suffix, digit count and start number.
-* Two numbering strategies, with a stored counter and free list.
-* Per-field duplicate policies for saved and imported identifiers.
-* Duplicate audit: editor warning badges, REST endpoint and WP-CLI command.
-* Graceful overflow: numbers wider than the digit count simply grow (`AB99999` → `AB100000`).
+The item editor displays a warning under a duplicated ID. The metadata settings show the number of duplicated values for the field.
+
+= WP-CLI audit =
+
+Run the command from the WordPress installation with Tainacan and the add-on active. Use WP-CLI's `--path` option to point to another installation, or `--url` to target a site in a multisite network.
+
+    wp bemft audit-sequential-ids
+    wp bemft audit-sequential-ids --format=json
+    wp help bemft audit-sequential-ids
+
+The audit is read-only and scans stored values for every Sequential ID field on the selected site, including IDs retained by trashed items. It reports one row per duplicated value in a field. The default `table` format shows those rows and a summary. Warnings for affected fields go to standard error.
+
+`--format=json` uses the same columns. `metadatum` is the numeric field ID, `value` is the duplicated identifier, and `items` is a comma-separated string of matching item post IDs. Plain integer identifiers such as `42` can appear as JSON numbers. For example, a report can look like this.
+
+    [
+      {"metadatum": 42, "value": "AB00001XZ", "items": "104, 119"}
+    ]
+
+With Sequential ID fields and no duplicates, JSON output is `[]`. A site with no Sequential ID fields prints `No Sequential ID metadata found.` in either format.
+
+= REST API =
+
+Use the WordPress REST root and the numeric ID of a Sequential ID field.
+
+* `GET /bauhaus-extra-metadata/v1/sequential-id/<id>/preview` returns the integer candidate as `next_number` and the formatted ID as `next`. The preview is read-only.
+* `GET /bauhaus-extra-metadata/v1/sequential-id/<id>/duplicates` returns the number of duplicated values in `count` and their matching item IDs in `duplicates`. An empty result has `duplicates: []`.
+* Add `?value=AB00001XZ&exclude_item=104` to the duplicates request to check one value. The response includes the queried `value` and `other_items`, the count of matching stored rows after excluding item `104`. The exclusion is optional.
+
+Both routes require permission to edit items in the field's collection. For repository-level fields, the permission check uses WordPress's `edit_posts` capability.
 
 == Installation ==
 
@@ -42,10 +68,6 @@ An independent add-on developed by Bauhaus Tech.
 
 == Frequently Asked Questions ==
 
-= What happens if two items end up with the same identifier? =
-
-The plugin checks a generated ID against stored values before assigning it. **Allow** accepts an ID supplied through an import or the REST API, and the audit reports duplicates. **Reject** refuses a colliding value during metadata validation. **Replace on collision** checks the stored ID on item save and assigns the next available ID if another item holds it.
-
 = Does it work with CSV import? =
 
 Items imported without an ID receive one on save. Use **Reject** to flag colliding CSV values during validation. With **Replace on collision**, a duplicate stored ID is replaced when the importer saves the item after writing its metadata. Saving the affected item in Tainacan also runs the replacement check.
@@ -54,9 +76,14 @@ Items imported without an ID receive one on save. Use **Reject** to flag collidi
 
 With the *fill gaps* strategy, yes: permanently deleted items' numbers are reused smallest-first. Trashed items keep their numbers reserved until the trash is emptied. With *always increment*, numbers are never reused.
 
-= How do I audit duplicate IDs with WP-CLI? =
+= How do I rebuild a sequence? =
 
-Run `wp bemft audit-sequential-ids` from your WordPress installation with Tainacan and this add-on active. The read-only audit scans every Sequential ID field on the selected site. It reports the field ID, each duplicated value, and the matching item post IDs. Use `--format=json` for JSON output or `wp help bemft audit-sequential-ids` for options and examples. A site with no Sequential ID fields prints an informational message in either format.
+Pause writes to the field's items before deleting its two WordPress options. Use the Sequential ID field ID in each option name. These commands show a reset for field `42`.
+
+    wp option delete bemft_seqid_hw_42
+    wp option delete bemft_seqid_pool_42
+
+The next assignment seeds the counter from the IDs currently stored. With **Fill gaps**, it also recovers up to 10,000 gaps. A reset can make previously issued numbers available again if their values have been deleted.
 
 == Screenshots ==
 

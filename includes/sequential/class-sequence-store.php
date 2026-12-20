@@ -20,15 +20,6 @@ defined( 'ABSPATH' ) || die( 'No script kiddies please!' );
 interface Sequence_Store {
 
 	/**
-	 * Whether the item already has a (non-empty) value for the metadatum.
-	 *
-	 * @param int $item_id      Item post ID.
-	 * @param int $metadatum_id Metadatum ID (the meta key).
-	 * @return bool
-	 */
-	public function already_assigned( $item_id, $metadatum_id );
-
-	/**
 	 * The numbers currently assigned to items for this metadatum.
 	 *
 	 * Only used for one-time seeding of the high-water mark / free list; steady-
@@ -85,9 +76,6 @@ interface Sequence_Store {
 	 * status — trashed items still hold their number). Used to validate a popped
 	 * free-list candidate before reuse, guarding against drift when values were
 	 * written outside the assigner's bookkeeping.
-	 *
-	 * Implementations should back this with an exact-match lookup so it stays
-	 * O(log n)-ish regardless of collection size.
 	 *
 	 * @param int    $metadatum_id Metadatum ID.
 	 * @param string $value        Composed value (e.g. "AB00042XZ").

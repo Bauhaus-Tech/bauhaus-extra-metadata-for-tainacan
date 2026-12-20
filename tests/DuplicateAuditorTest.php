@@ -26,7 +26,6 @@ class DuplicateAuditorTest extends TestCase {
 		$auditor = new Duplicate_Auditor();
 
 		$this->assertSame( array(), $auditor->find_duplicates( 55 ) );
-		$this->assertSame( 0, $auditor->count_duplicates( 55 ) );
 	}
 
 	public function test_groups_values_held_by_more_than_one_item() {
@@ -50,7 +49,6 @@ class DuplicateAuditorTest extends TestCase {
 			$auditor->find_duplicates( 55 ),
 			'single-holder values are not reported; item IDs keep row order'
 		);
-		$this->assertSame( 2, $auditor->count_duplicates( 55 ) );
 	}
 
 	public function test_ignores_empty_values() {

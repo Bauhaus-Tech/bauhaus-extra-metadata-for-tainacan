@@ -31,9 +31,6 @@ class Fake_Sequence_Store implements Sequence_Store {
 	/** @var int */
 	public $lock_calls = 0;
 
-	public function already_assigned( $item_id, $metadatum_id ) {
-		return isset( $this->assigned[ $item_id ][ $metadatum_id ] );
-	}
 	public function used_numbers( $metadatum_id, Sequence_Options $options ) {
 		return isset( $this->used[ $metadatum_id ] ) ? $this->used[ $metadatum_id ] : array();
 	}
@@ -267,7 +264,7 @@ class NumberAssignerTest extends TestCase {
 		$this->assertSame( 7, $store->high_water[55], 'preview must not advance the counter' );
 	}
 
-	public function test_idempotent_when_already_assigned() {
+	public function test_idempotent_when_an_id_is_already_stored() {
 		$store                    = new Fake_Sequence_Store();
 		$store->assigned[500][55] = 'AB0009';
 		$assigner = new Number_Assigner( $store );

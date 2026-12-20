@@ -69,7 +69,7 @@ class Plugin {
 		// Register our script version before Tainacan enqueues the handle.
 		add_action( 'admin_enqueue_scripts', array( $this->registry, 'register_admin_scripts' ) );
 
-		// Load type stylesheets and the editor on Tainacan admin pages only.
+		// Load type stylesheets on Tainacan admin pages.
 		add_action( 'admin_enqueue_scripts', array( $this->registry, 'enqueue_admin_assets' ), 100 );
 
 		// Sequential ID: assign numbers on item save and expose the preview endpoint.
@@ -129,8 +129,7 @@ class Plugin {
 				Sequential_Id::class,
 				'bauhaus-extra-metadata-sequential-id',
 				BAUHAUS_EXTRA_METADATA_FOR_TAINACAN_URL . 'assets/js/sequential-id-metadata-type.js',
-				BAUHAUS_EXTRA_METADATA_FOR_TAINACAN_URL . 'assets/css/sequential-id-metadata-type.css',
-				false
+				BAUHAUS_EXTRA_METADATA_FOR_TAINACAN_URL . 'assets/css/sequential-id-metadata-type.css'
 			)
 		);
 

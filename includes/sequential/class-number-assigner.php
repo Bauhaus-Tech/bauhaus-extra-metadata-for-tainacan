@@ -14,16 +14,13 @@
  *   and importer retries never renumber (respects the resumable background
  *   process invariant). Exception: with the "reassign" duplicate policy, an
  *   item whose value collides with another item's is renumbered instead.
- * - Concurrency-safe: the read-compute-persist step runs under a per-sequence
- *   lock, so simultaneous item saves cannot receive the same number.
+ * - An acquired per-sequence advisory lock serializes read, compute and persist.
  * - Draft-aware: skips auto-draft/trash so abandoned auto-drafts do not consume
  *   numbers; the number is assigned on the first real save.
  *
- * Performance: assignment for both strategies is O(1) amortized. The increment
- * strategy reads a high-water counter; fill-gaps pops from a persisted free
- * list (fed by on_item_deleted) with an exact-match staleness probe per popped
- * candidate, falling back to high-water + 1 when the list is empty. The only
- * full scan of existing values is the one-time seeding of that state.
+ * Both strategies read a persisted high-water counter and check candidate IDs
+ * against stored values. Fill gaps checks a capped free list before issuing a
+ * fresh number. Initialization scans existing values to seed the state.
  *
  * The assignment orchestration (assign()) depends only on the Sequence_Store
  * seam and the pure strategies, so it is unit-tested directly. on_insert() and
@@ -111,7 +108,7 @@ class Number_Assigner {
 	 * @return void
 	 */
 	public function register() {
-		add_action( 'tainacan-insert', array( $this, 'on_insert' ), 10, 3 );
+		add_action( 'tainacan-insert', array( $this, 'on_insert' ) );
 		add_action( 'before_delete_post', array( $this, 'on_item_deleted' ), 10, 1 );
 	}
 
@@ -119,12 +116,10 @@ class Number_Assigner {
 	 * Handles a repository insert: assigns numbers for the item's Sequential ID
 	 * metadata. Thin WordPress/Tainacan glue around assign().
 	 *
-	 * @param mixed $obj       The inserted entity (only Items are handled).
-	 * @param mixed $diffs     Unused.
-	 * @param bool  $is_update Unused (idempotency is handled by already_assigned).
+	 * @param mixed $obj The inserted entity (only Items are handled).
 	 * @return void
 	 */
-	public function on_insert( $obj, $diffs = array(), $is_update = false ) {
+	public function on_insert( $obj ) {
 		if ( $this->assigning ) {
 			return;
 		}
@@ -251,19 +246,10 @@ class Number_Assigner {
 					}
 				}
 
-				$strategy = Numbering_Strategy_Factory::for_options( $options );
-
 				if ( $options->fills_gaps() ) {
 					$next = $this->gap_next_number( $store, $metadatum_id, $options, true );
 				} else {
-					$next = $strategy->next( $options, new Array_Sequence_State( array(), $this->high_water( $metadatum_id, $options ) ) );
-
-					// Safety net: a value written out-of-band (import, hand edit)
-					// above the high-water mark is invisible to the counter until it
-					// catches up. Probing keeps it from being reissued; each skip
-					// permanently advances the mark, so this stays amortized O(1).
-					$next = $this->advance_past_taken( $store, $metadatum_id, $options, $next );
-
+					$next = $this->increment_next_number( $metadatum_id, $options );
 					$store->write_high_water( $metadatum_id, $next );
 				}
 
@@ -289,31 +275,15 @@ class Number_Assigner {
 			return $this->gap_next_number( $this->store, $metadatum_id, $options, false );
 		}
 
-		$strategy = Numbering_Strategy_Factory::for_options( $options );
-		$candidate = $strategy->next( $options, new Array_Sequence_State( array(), $this->high_water( $metadatum_id, $options ) ) );
-
-		// Mirror assignment exactly: previews must never suggest a number that
-		// assignment would skip.
-		return $this->advance_past_taken( $this->store, $metadatum_id, $options, $candidate );
+		return $this->increment_next_number( $metadatum_id, $options );
 	}
 
 	/**
-	 * Computes the next fill-gaps number from the persisted free list + high-water
-	 * mark — O(1) amortized, no scan of existing values.
+	 * Finds the next unused number for fill-gaps assignment or preview.
 	 *
-	 * Every candidate — popped from the free list OR fresh past the high-water
-	 * mark — is validated against the actual stored values (number_in_use)
-	 * before it leaves the lock, so neither a drifted free list nor an out-of-band
-	 * value above the mark (imports, hand edits) can be issued twice. Stale free-
-	 * list entries are dropped; a skipped fresh number permanently advances the
-	 * mark, keeping the cost amortized O(1).
-	 *
-	 * On first use (no high-water mark yet — fresh metadatum or migration from the
-	 * scan-based implementation) the state is seeded once from existing values,
-	 * including all holes below the mark so pre-existing gaps keep being reused.
-	 *
-	 * Must be called under the sequence lock. With $persist=false nothing is
-	 * written (used by preview()).
+	 * Seeds the free list from existing values when the sequence is uninitialized.
+	 * Checks each pooled or fresh candidate against stored IDs. Assignment updates
+	 * the free list and counter under the sequence lock. Preview computes in memory.
 	 *
 	 * @param Sequence_Store   $store        Storage gateway.
 	 * @param int              $metadatum_id Metadatum ID.
@@ -336,8 +306,7 @@ class Number_Assigner {
 		$persisted_mark = $high_water;
 
 		while ( true ) {
-			$state     = new Array_Sequence_State( array(), $high_water, $remaining );
-			$candidate = $strategy->next( $options, $state );
+			$candidate = $strategy->next( $options, $high_water, $remaining );
 
 			if ( $candidate > $high_water ) {
 				// Fresh number past the mark (free list exhausted or all entries
@@ -372,20 +341,17 @@ class Number_Assigner {
 	}
 
 	/**
-	 * Returns the smallest number at or above $candidate whose formatted value is
-	 * not stored on any item. One exact-match lookup per step; each step past a
-	 * taken number is permanent (the caller persists the advanced mark), so the
-	 * total work across a sequence's lifetime is bounded by the values ever
-	 * written — amortized O(1).
+	 * Finds the next unused number for always-increment assignment or preview.
 	 *
-	 * @param Sequence_Store   $store        Storage gateway.
 	 * @param int              $metadatum_id Metadatum ID.
 	 * @param Sequence_Options $options      Configuration.
-	 * @param int              $candidate    First candidate.
 	 * @return int
 	 */
-	private function advance_past_taken( Sequence_Store $store, $metadatum_id, Sequence_Options $options, $candidate ) {
-		while ( $store->number_in_use( $metadatum_id, Sequence_Format::format( $candidate, $options ) ) ) {
+	private function increment_next_number( $metadatum_id, Sequence_Options $options ) {
+		$strategy  = Numbering_Strategy_Factory::for_options( $options );
+		$candidate = $strategy->next( $options, $this->high_water( $metadatum_id, $options ) );
+
+		while ( $this->store->number_in_use( $metadatum_id, Sequence_Format::format( $candidate, $options ) ) ) {
 			++$candidate;
 		}
 		return $candidate;

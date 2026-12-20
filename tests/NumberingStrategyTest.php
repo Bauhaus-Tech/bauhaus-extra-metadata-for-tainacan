@@ -8,7 +8,6 @@
 
 use PHPUnit\Framework\TestCase;
 use Bauhaus\ExtraMetadataForTainacan\Sequential\Sequence_Options;
-use Bauhaus\ExtraMetadataForTainacan\Sequential\Array_Sequence_State;
 use Bauhaus\ExtraMetadataForTainacan\Sequential\Sequential_Strategy;
 use Bauhaus\ExtraMetadataForTainacan\Sequential\Gap_Filling_Strategy;
 use Bauhaus\ExtraMetadataForTainacan\Sequential\Numbering_Strategy_Factory;
@@ -20,16 +19,16 @@ class NumberingStrategyTest extends TestCase {
 		$strategy = new Sequential_Strategy();
 
 		// Nothing issued yet -> starts at the configured start.
-		$this->assertSame( 1, $strategy->next( $opts, new Array_Sequence_State( array(), 0 ) ) );
+		$this->assertSame( 1, $strategy->next( $opts, 0 ) );
 
 		// Highest issued is 7 -> next is 8, even if 2..7 were since deleted (not reused).
-		$this->assertSame( 8, $strategy->next( $opts, new Array_Sequence_State( array( 1 ), 7 ) ) );
+		$this->assertSame( 8, $strategy->next( $opts, 7 ) );
 	}
 
 	public function test_sequential_respects_start_number() {
 		$opts     = new Sequence_Options( '', '', 5, 1000 );
 		$strategy = new Sequential_Strategy();
-		$this->assertSame( 1000, $strategy->next( $opts, new Array_Sequence_State( array(), 0 ) ) );
+		$this->assertSame( 1000, $strategy->next( $opts, 0 ) );
 	}
 
 	public function test_gap_filling_pops_the_smallest_freed_number() {
@@ -37,9 +36,9 @@ class NumberingStrategyTest extends TestCase {
 		$strategy = new Gap_Filling_Strategy();
 
 		// Free list [2, 5] -> pop 2, then 5, then fall back to fresh.
-		$this->assertSame( 2, $strategy->next( $opts, new Array_Sequence_State( array(), 9, array( 2, 5 ) ) ) );
-		$this->assertSame( 5, $strategy->next( $opts, new Array_Sequence_State( array(), 9, array( 5 ) ) ) );
-		$this->assertSame( 10, $strategy->next( $opts, new Array_Sequence_State( array(), 9, array() ) ) );
+		$this->assertSame( 2, $strategy->next( $opts, 9, array( 2, 5 ) ) );
+		$this->assertSame( 5, $strategy->next( $opts, 9, array( 5 ) ) );
+		$this->assertSame( 10, $strategy->next( $opts, 9 ) );
 	}
 
 	public function test_gap_filling_ignores_freed_numbers_below_start() {
@@ -47,11 +46,11 @@ class NumberingStrategyTest extends TestCase {
 		$strategy = new Gap_Filling_Strategy();
 
 		// Freed entries below the configured start are never issued; skipped.
-		$this->assertSame( 12, $strategy->next( $opts, new Array_Sequence_State( array(), 11, array( 1, 2, 12 ) ) ) );
+		$this->assertSame( 12, $strategy->next( $opts, 11, array( 1, 2, 12 ) ) );
 
 		// Empty free list -> next fresh number past the high-water mark (or start).
-		$this->assertSame( 12, $strategy->next( $opts, new Array_Sequence_State( array(), 11, array() ) ) );
-		$this->assertSame( 10, $strategy->next( $opts, new Array_Sequence_State( array(), 0, array() ) ), 'start floors the first fresh number' );
+		$this->assertSame( 12, $strategy->next( $opts, 11 ) );
+		$this->assertSame( 10, $strategy->next( $opts, 0 ), 'start floors the first fresh number' );
 	}
 
 	public function test_factory_selects_strategy_from_options() {

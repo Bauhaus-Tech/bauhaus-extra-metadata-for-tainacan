@@ -18,12 +18,8 @@ class Sequential_Strategy implements Numbering_Strategy {
 
 	/**
 	 * {@inheritDoc}
-	 *
-	 * @param Sequence_Options $options Configuration.
-	 * @param Sequence_State   $state   Current state.
-	 * @return int
 	 */
-	public function next( Sequence_Options $options, Sequence_State $state ) {
-		return max( $options->start(), $state->highest_issued() + 1 );
+	public function next( Sequence_Options $options, $high_water, array $freed_candidates = array() ) {
+		return max( $options->start(), $high_water + 1 );
 	}
 }

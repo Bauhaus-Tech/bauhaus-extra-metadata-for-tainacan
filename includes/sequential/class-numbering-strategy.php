@@ -20,9 +20,10 @@ interface Numbering_Strategy {
 	/**
 	 * Returns the next number to assign.
 	 *
-	 * @param Sequence_Options $options Configuration (provides the start number).
-	 * @param Sequence_State   $state   Current sequence state.
+	 * @param Sequence_Options $options          Configuration including the start number.
+	 * @param int              $high_water       Largest number reached by the sequence.
+	 * @param int[]            $freed_candidates Reusable numbers in ascending order.
 	 * @return int
 	 */
-	public function next( Sequence_Options $options, Sequence_State $state );
+	public function next( Sequence_Options $options, $high_water, array $freed_candidates = array() );
 }

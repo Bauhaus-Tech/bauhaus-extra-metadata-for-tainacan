@@ -25,24 +25,21 @@ class RegistryTest extends TestCase {
 
 	protected function setUp(): void {
 		$GLOBALS['_bemft_enqueued_styles'] = array();
-		$GLOBALS['_bemft_editor_enqueued'] = false;
 		$GLOBALS['_bemft_tainacan_admin']  = false;
 	}
 
 	public function test_registration_exposes_its_data() {
-		$reg = new Type_Registration( 'Some\\Class', 'my-handle', 'http://x/y.js', 'http://x/y.css', true );
+		$reg = new Type_Registration( 'Some\\Class', 'my-handle', 'http://x/y.js', 'http://x/y.css' );
 
 		$this->assertSame( 'Some\\Class', $reg->class_name() );
 		$this->assertSame( 'my-handle', $reg->handle() );
 		$this->assertSame( 'http://x/y.js', $reg->script_url() );
 		$this->assertSame( 'http://x/y.css', $reg->style_url() );
-		$this->assertTrue( $reg->requires_editor() );
 	}
 
 	public function test_registration_defaults() {
 		$reg = new Type_Registration( 'C', 'h', 'http://x/y.js' );
 		$this->assertNull( $reg->style_url() );
-		$this->assertFalse( $reg->requires_editor() );
 	}
 
 	public function test_register_with_tainacan_forwards_each_type() {
@@ -68,27 +65,24 @@ class RegistryTest extends TestCase {
 
 	public function test_assets_are_gated_to_tainacan_admin() {
 		$registry = ( new Metadata_Type_Registry() )
-			->add( new Type_Registration( 'A', 'a', 'js', 'http://x/a.css', true ) );
+			->add( new Type_Registration( 'A', 'a', 'js', 'http://x/a.css' ) );
 
 		$GLOBALS['_bemft_tainacan_admin'] = false;
 		$registry->enqueue_admin_assets();
 		$this->assertSame( array(), $GLOBALS['_bemft_enqueued_styles'] );
-		$this->assertFalse( $GLOBALS['_bemft_editor_enqueued'] );
 
 		$GLOBALS['_bemft_tainacan_admin'] = true;
 		$registry->enqueue_admin_assets();
 		$this->assertSame( array( 'a' ), $GLOBALS['_bemft_enqueued_styles'] );
-		$this->assertTrue( $GLOBALS['_bemft_editor_enqueued'] );
 	}
 
-	public function test_editor_not_loaded_when_no_type_requires_it() {
+	public function test_types_without_stylesheets_enqueue_no_style() {
 		$registry = ( new Metadata_Type_Registry() )
-			->add( new Type_Registration( 'A', 'a', 'js', null, false ) );
+			->add( new Type_Registration( 'A', 'a', 'js' ) );
 
 		$GLOBALS['_bemft_tainacan_admin'] = true;
 		$registry->enqueue_admin_assets();
 
-		$this->assertFalse( $GLOBALS['_bemft_editor_enqueued'] );
 		$this->assertSame( array(), $GLOBALS['_bemft_enqueued_styles'], 'no style_url => no enqueue' );
 	}
 

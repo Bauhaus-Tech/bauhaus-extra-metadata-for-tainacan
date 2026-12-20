@@ -95,9 +95,7 @@ class Metadata_Type_Registry {
 	}
 
 	/**
-	 * Enqueues the type stylesheets and any editor the types need.
-	 *
-	 * Styles and the editor load when the Tainacan admin bundle is present.
+	 * Enqueues the type stylesheets when the Tainacan admin bundle is present.
 	 *
 	 * @return void
 	 */
@@ -105,8 +103,6 @@ class Metadata_Type_Registry {
 		if ( ! $this->is_tainacan_admin() ) {
 			return;
 		}
-
-		$needs_editor = false;
 
 		foreach ( $this->registrations as $registration ) {
 			if ( null !== $registration->style_url() ) {
@@ -117,13 +113,6 @@ class Metadata_Type_Registry {
 					self::asset_version( $registration->style_url() )
 				);
 			}
-			if ( $registration->requires_editor() ) {
-				$needs_editor = true;
-			}
-		}
-
-		if ( $needs_editor && function_exists( 'wp_enqueue_editor' ) ) {
-			wp_enqueue_editor();
 		}
 	}
 
