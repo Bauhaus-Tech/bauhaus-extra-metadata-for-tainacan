@@ -54,6 +54,60 @@ class Duplicate_Auditor {
 	}
 
 	/**
+	 * Count repeated values visible to the caller without building an item ID report.
+	 *
+	 * @param int $metadatum_id Metadatum ID.
+	 * @return int
+	 */
+	public function count_duplicates( $metadatum_id ) {
+		global $wpdb;
+
+		// Group on a fixed-size key to skip singletons without sorting LONGTEXT.
+		// CRC32 is only a prefilter. Compare the original strings exactly below.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check visibility against live candidates.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT pm.meta_value, pm.post_id FROM {$wpdb->postmeta} pm
+				INNER JOIN (
+					SELECT CRC32(meta_value) AS bucket FROM {$wpdb->postmeta}
+					WHERE meta_key = %s AND LENGTH(meta_value) > 0
+					GROUP BY bucket HAVING COUNT(*) > 1
+				) repeated ON CRC32(pm.meta_value) = repeated.bucket
+				WHERE pm.meta_key = %s AND LENGTH(pm.meta_value) > 0",
+				(string) $metadatum_id,
+				(string) $metadatum_id
+			)
+		);
+
+		$can_read = $this->can_read_item;
+		$matches  = array();
+		$count    = 0;
+		// Stop loading posts for a value once two readable matches establish the duplicate.
+		foreach ( array_chunk( $rows, 500 ) as $batch ) {
+			$primed = false;
+			foreach ( $batch as $row ) {
+				$value = $row->meta_value;
+				$seen  = $matches[ $value ] ?? 0;
+				if ( 2 === $seen ) {
+					continue;
+				}
+				if ( $can_read && ! $primed ) {
+					_prime_post_caches( array_column( $batch, 'post_id' ), false, true );
+					$primed = true;
+				}
+				if ( $can_read && ! $can_read( (int) $row->post_id ) ) {
+					continue;
+				}
+				$matches[ $value ] = $seen + 1;
+				if ( 2 === $matches[ $value ] ) {
+					++$count;
+				}
+			}
+		}
+		return $count;
+	}
+
+	/**
 	 * How many *other* items hold the given value (excluding one item).
 	 *
 	 * Backs the per-item warning badge and the duplicate policies: a value held

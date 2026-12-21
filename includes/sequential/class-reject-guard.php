@@ -166,7 +166,7 @@ class Reject_Guard {
 		}
 		if ( $this->validate( $entity, true ) instanceof \WP_Error ) {
 			// The repository has no cancellation filter and throws on invalid input.
-			throw new \RuntimeException( __( 'The Sequential ID could not be saved. Please validate it again.', 'bauhaus-extra-metadata-for-tainacan' ) );
+			throw new \RuntimeException( esc_html__( 'The Sequential ID could not be saved. Please validate it again.', 'bauhaus-extra-metadata-for-tainacan' ) );
 		}
 	}
 

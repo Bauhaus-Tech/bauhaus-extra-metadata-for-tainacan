@@ -6,7 +6,7 @@
  *
  * - GET /sequential-id/<metadatum_id>/duplicates
  *     Aggregate audit: every value held by more than one item, with the item
- *     IDs. Powers the warning badge in the metadatum editor.
+ *     IDs. Add count_only=1 for just the metadatum editor's badge count.
  *
  * - GET /sequential-id/<metadatum_id>/duplicates?value=AB0001&exclude_item=12
  *     Per-item check: how many other items hold exactly this value. Powers the
@@ -27,7 +27,7 @@ class Duplicates_Endpoint {
 	const REST_NAMESPACE = 'bauhaus-extra-metadata/v1';
 
 	/**
-	 * Route pattern shared by both query modes.
+	 * Route pattern shared by all query modes.
 	 *
 	 * @var string
 	 */
@@ -61,6 +61,9 @@ class Duplicates_Endpoint {
 						'validate_callback' => static function ( $param ) {
 							return is_numeric( $param );
 						},
+					),
+					'count_only'   => array(
+						'type' => 'boolean',
 					),
 					'value'        => array(
 						'required'          => false,
@@ -114,6 +117,10 @@ class Duplicates_Endpoint {
 				),
 				200
 			);
+		}
+
+		if ( $request['count_only'] ) {
+			return new \WP_REST_Response( array( 'count' => $auditor->count_duplicates( $metadatum_id ) ), 200 );
 		}
 
 		$duplicates = $auditor->find_duplicates( $metadatum_id );

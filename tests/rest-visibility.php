@@ -84,6 +84,10 @@ try {
 	$user->add_cap( 'tnc_col_' . $public->get_id() . '_edit_items' );
 	$user->add_cap( 'tnc_col_' . $private->get_id() . '_edit_items' );
 	$user->add_cap( 'tnc_rep_edit_metadata' );
+	$badge = static function ( $id ) use ( $request ) {
+		return $request( $id, 'duplicates', array( 'count_only' => '1' ) );
+	};
+	$check( 'Badge for a private collection', 403, $badge( $hidden )->get_status() );
 	foreach ( array( 'preview', 'duplicates' ) as $route ) {
 		foreach ( array( $hidden, $unscoped, $restricted, $section_field, $private_repository ) as $id ) {
 			$check( "Unreadable field or collection, $route/$id", 403, $request( $id, $route )->get_status() );
@@ -95,6 +99,7 @@ try {
 	foreach ( array( $local, $repository ) as $id ) {
 		$report = $request( $id, 'duplicates' )->get_data();
 		$check( "Readable groups for $id", array( 'count' => 1, 'duplicates' => array( 'A' => array( $one, $two ) ) ), $report );
+		$check( "Badge counts only readable groups for $id", array( 'count' => 1 ), $badge( $id )->get_data() );
 		$probe = $request( $id, 'duplicates', array( 'value' => 'A', 'exclude_item' => $one ) )->get_data();
 		$check( "Readable matches for $id", 1, $probe['other_items'] ?? null );
 		$probe = $request( $id, 'duplicates', array( 'value' => 'B', 'exclude_item' => $single ) )->get_data();
@@ -103,6 +108,7 @@ try {
 	$user->add_cap( 'tnc_col_' . $public->get_id() . '_read_private_items' );
 	$report = $request( $local, 'duplicates' )->get_data();
 	$check( 'Authorized private item', array( $one, $secret, $two ), $report['duplicates']['A'] ?? null );
+	$check( 'Badge includes authorized private matches', array( 'count' => 2 ), $badge( $local )->get_data() );
 
 	// The repository field spans collections. A stray local key in another collection does not.
 	$user->add_cap( 'tnc_rep_read_private_collections' );
@@ -113,6 +119,21 @@ try {
 	$check( 'Readable second collection', array( $one, $secret, $two, $private_item ), $report['duplicates']['A'] ?? null );
 	$report = $request( $local, 'duplicates' )->get_data();
 	$check( 'Field outside its collection', array( $one, $secret, $two ), $report['duplicates']['A'] ?? null );
+	$check( 'Explicit false keeps details', $report, $request( $local, 'duplicates', array( 'count_only' => 'false' ) )->get_data() );
+	$check( 'Invalid badge flag', 400, $request( $local, 'duplicates', array( 'count_only' => 'invalid' ) )->get_status() );
+
+	// Imported identifiers use exact string comparison, even on case-insensitive databases.
+	// The last two strings also share a CRC32, so a bucket alone cannot establish equality.
+	foreach ( array( '', '', 'X', 'x', 'X ', '0', '00', '70755edee7d9', '2aafdca574b0' ) as $value ) {
+		$item( $public, 'publish', $value );
+	}
+	$check( 'Badge ignores blanks and distinguishes exact values', array( 'count' => 2 ), $badge( $local )->get_data() );
+	$item( $public, 'publish', '0' );
+	$check( 'Badge includes a duplicated zero', array( 'count' => 3 ), $badge( $local )->get_data() );
+	$check( 'Badge without duplicates', array( 'count' => 0 ), $badge( $hidden )->get_data() );
+	$item( $private, 'publish', 'X' );
+	$check( 'Badge excludes a stray local key', array( 'count' => 3 ), $badge( $local )->get_data() );
+	$check( 'Repository badge spans readable collections', array( 'count' => 4 ), $badge( $repository )->get_data() );
 } finally {
 	wp_set_current_user( $admin );
 	$wpdb->query( 'ROLLBACK' );

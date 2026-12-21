@@ -266,8 +266,9 @@
 					headers['X-WP-Nonce'] = window.tainacan_user.nonce;
 				}
 
+				var url = restRoot() + 'bauhaus-extra-metadata/v1/sequential-id/' + this.metadatum.id + '/duplicates';
 				window.fetch(
-					restRoot() + 'bauhaus-extra-metadata/v1/sequential-id/' + this.metadatum.id + '/duplicates',
+					url + ( url.includes( '?' ) ? '&' : '?' ) + 'count_only=1',
 					{ headers: headers, credentials: 'same-origin' }
 				)
 					.then( function ( response ) {
