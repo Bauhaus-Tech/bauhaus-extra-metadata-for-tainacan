@@ -17,7 +17,7 @@ namespace {
 			private $code;
 			private $message;
 
-			public function __construct( $code, $message ) {
+			public function __construct( $code, $message = '' ) {
 				$this->code    = $code;
 				$this->message = $message;
 			}
@@ -83,6 +83,9 @@ namespace {
 	if ( ! function_exists( 'add_action' ) ) {
 		function add_action( $hook, $callback, $priority = 10, $args = 1 ) {}
 	}
+	if ( ! function_exists( 'add_filter' ) ) {
+		function add_filter( $hook, $callback, $priority = 10, $args = 1 ) {}
+	}
 	if ( ! function_exists( 'wp_enqueue_style' ) ) {
 		function wp_enqueue_style( $handle, $src = '', $deps = array(), $ver = false ) {
 			$GLOBALS['_bemft_enqueued_styles'][] = $handle;
@@ -128,6 +131,7 @@ namespace Tainacan\Metadata_Types {
 			public $description;
 			public $preview_template;
 			public $default_options = array();
+			private $errors = array();
 
 			public function __construct() {}
 			public function set_primitive_type( $v ) {
@@ -149,6 +153,12 @@ namespace Tainacan\Metadata_Types {
 				return $this->component; }
 			public function get_name() {
 				return $this->name; }
+			public function add_error( $message ) {
+				$this->errors[] = $message;
+			}
+			public function get_errors() {
+				return $this->errors;
+			}
 		}
 	}
 }

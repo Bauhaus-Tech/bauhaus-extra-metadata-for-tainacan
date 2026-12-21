@@ -1,6 +1,6 @@
 <?php
 /**
- * Run on a disposable site with wp --user=<admin> eval-file tests/sequence-lock.php
+ * Run on a disposable site with wp --user=<admin> eval-file tests/sequence-lock.php [reject]
  *
  * @package Bauhaus\ExtraMetadataForTainacan
  */
@@ -12,6 +12,7 @@ use Tainacan\Entities\Metadatum;
 defined( 'WP_CLI' ) && WP_CLI || exit;
 
 global $wpdb;
+$reject = 'reject' === ( $args[0] ?? '' );
 $log     = wp_tempnam( 'bemft-lock' );
 $old_log = ini_set( 'error_log', $log );
 $other   = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
@@ -28,8 +29,11 @@ try {
 	$collection = new Collection( $post( Collection::get_post_type() ) );
 	$collection->register_collection_item_post_type();
 	$scope = array( 'collection_id' => $collection->get_id() );
-	$field = static function ( $name ) use ( $post, $scope ) {
-		return $post( Metadatum::get_post_type(), $scope + array( 'metadata_type' => Number_Assigner::METADATA_TYPE ), $name );
+	$field = static function ( $name ) use ( $post, $scope, $reject ) {
+		return $post( Metadatum::get_post_type(), $scope + array(
+			'metadata_type'         => Number_Assigner::METADATA_TYPE,
+			'metadata_type_options' => array( 'duplicate_policy' => $reject ? 'reject' : 'allow' ),
+		), $name );
 	};
 	$blocked = array(
 		$field( 'Accession number' ) => 'Accession number',
@@ -37,7 +41,7 @@ try {
 	);
 	$available = $field( 'Registration number' );
 	$item = $post( $collection->get_db_identifier(), $scope );
-	$save = static function () use ( $item ) {
+	$save = static function () use ( &$item ) {
 		$request = new WP_REST_Request( 'PUT', '/' . TAINACAN_REST_NAMESPACE . "/items/$item" );
 		$request->set_param( 'context', 'edit' );
 		$request->set_body( wp_json_encode( array( 'status' => 'publish' ) ) );
@@ -52,6 +56,18 @@ try {
 		if ( 1 !== (int) $other->get_var( $other->prepare( 'SELECT GET_LOCK(%s, 0)', "bemft_seqid_$id" ) ) ) {
 			throw new RuntimeException( 'Could not acquire test lock.' );
 		}
+	}
+	if ( $reject ) {
+		$empty_item = $item;
+		$item = $post( $collection->get_db_identifier(), $scope );
+		foreach ( array_merge( array_keys( $blocked ), array( $available ) ) as $id ) {
+			update_post_meta( $item, $id, 'Existing' );
+		}
+		$start = microtime( true );
+		if ( $save() || microtime( true ) - $start > 0.8 ) {
+			throw new RuntimeException( 'Unchanged Sequential IDs blocked an item save.' );
+		}
+		$item = $empty_item;
 	}
 	$start = microtime( true );
 	$errors = $save();
@@ -106,6 +122,51 @@ try {
 	$expected = WP_DEBUG ? array( 'timeout', 'timeout', 'error' ) : array();
 	if ( $events !== $expected ) {
 		throw new RuntimeException( 'Unexpected log entries ' . wp_json_encode( $events ) );
+	}
+	if ( $reject ) {
+		// Fail only the Reject lookup inside automatic assignment.
+		$item = $post( $collection->get_db_identifier(), $scope );
+		$fail_lookup = static function ( $query ) use ( $available ) {
+			if ( false !== strpos( $query, "meta_key = '$available' AND meta_value =" ) && false !== strpos( $query, 'post_id !=' ) ) {
+				throw new RuntimeException( 'Sensitive diagnostic' );
+			}
+			return $query;
+		};
+		add_filter( 'query', $fail_lookup );
+		try {
+			if ( $save() !== array( $available => 'Registration number' ) ) {
+				throw new RuntimeException( 'Missing editor notification for a failed assignment.' );
+			}
+		} finally {
+			remove_filter( 'query', $fail_lookup );
+		}
+		if ( '' !== get_post_meta( $item, $available, true ) || 1 !== (int) get_option( "bemft_seqid_hw_$available" ) ) {
+			throw new RuntimeException( 'Failed assignment consumed a number.' );
+		}
+		$messages = file_get_contents( $log );
+		if ( false !== strpos( $messages, 'Sensitive diagnostic' ) || substr_count( $messages, '"event":"assignment_failed"' ) !== ( WP_DEBUG ? 1 : 0 ) ) {
+			throw new RuntimeException( 'Expected a single safe assignment diagnostic when debugging.' );
+		}
+		if ( $save() || '00002' !== get_post_meta( $item, $available, true ) ) {
+			throw new RuntimeException( 'Failed assignment could not be retried.' );
+		}
+
+		// WordPress can decline the write after validation succeeds.
+		$item = $post( $collection->get_db_identifier(), $scope );
+		$deny = static function ( $check, $post_id, $key ) use ( $item, $available ) {
+			return $item === $post_id && (int) $key === $available ? false : $check;
+		};
+		add_filter( 'update_post_metadata', $deny, 10, 3 );
+		try {
+			if ( $save() !== array( $available => 'Registration number' ) || 2 !== (int) get_option( "bemft_seqid_hw_$available" ) ) {
+				throw new RuntimeException( 'A declined WordPress write was reported as successful.' );
+			}
+		} finally {
+			remove_filter( 'update_post_metadata', $deny );
+		}
+		if ( $save() || '00003' !== get_post_meta( $item, $available, true ) ) {
+			throw new RuntimeException( 'Could not retry a declined WordPress write.' );
+		}
 	}
 } finally {
 	$other->close();

@@ -13,8 +13,7 @@
 
 namespace Bauhaus\ExtraMetadataForTainacan\Metadata_Types;
 
-use Bauhaus\ExtraMetadataForTainacan\Sequential\Sequence_Options;
-use Bauhaus\ExtraMetadataForTainacan\Sequential\Wpdb_Sequence_Store;
+use Bauhaus\ExtraMetadataForTainacan\Sequential\Reject_Guard;
 
 defined( 'ABSPATH' ) || die( 'No script kiddies please!' );
 
@@ -91,54 +90,27 @@ class Sequential_Id extends \Tainacan\Metadata_Types\Metadata_Type {
 	}
 
 	/**
-	 * Enforces the duplicate policy on every write path (item form, REST, CSV
-	 * import — Tainacan validates before persisting).
-	 *
-	 * The value itself is always syntactically accepted: this type is
-	 * system-managed, and with the default "allow" policy any value passes.
-	 * With "reject", a value that another item already holds fails validation,
-	 * surfacing as a normal per-row error in the importer.
-	 *
-	 * Fail-open: if the collision lookup cannot run (e.g. DB unavailable), the
-	 * value is accepted rather than blocking item saves.
+	 * Applies Reject before Tainacan writes the value, holding the same lock
+	 * used by generated IDs until the write is visible to other requests.
 	 *
 	 * @param \Tainacan\Entities\Item_Metadata_Entity $item_metadata Value being saved.
 	 * @return bool
 	 */
 	public function validate( \Tainacan\Entities\Item_Metadata_Entity $item_metadata ) {
-		try {
-			$metadatum = $item_metadata->get_metadatum();
-			$options   = Sequence_Options::from_array(
-				( is_object( $metadatum ) && method_exists( $metadatum, 'get_metadata_type_options' ) )
-					? $metadatum->get_metadata_type_options()
-					: array()
-			);
-
-			if ( ! $options->rejects_duplicates() ) {
-				return true;
-			}
-
-			$metadatum_id = ( is_object( $metadatum ) && method_exists( $metadatum, 'get_id' ) ) ? (int) $metadatum->get_id() : 0;
-			$item         = $item_metadata->get_item();
-			$item_id      = ( is_object( $item ) && method_exists( $item, 'get_id' ) ) ? (int) $item->get_id() : 0;
-
-			$value  = $item_metadata->get_value();
-			$values = is_array( $value ) ? $value : array( $value );
-
-			$store = new Wpdb_Sequence_Store();
-			foreach ( $values as $single ) {
-				$single = (string) $single;
-				if ( '' === $single ) {
-					continue; // Unassigned items submit empty values.
-				}
-				if ( $store->used_by_other( $metadatum_id, $single, $item_id ) ) {
-					return false;
-				}
-			}
-		} catch ( \Throwable $e ) {
+		$result = Reject_Guard::get_instance()->validate( $item_metadata );
+		if ( true === $result ) {
 			return true;
 		}
-		return true;
+
+		$reason = $result->get_error_code();
+		if ( 'duplicate' === $reason ) {
+			$this->add_error( __( 'This Sequential ID is unavailable.', 'bauhaus-extra-metadata-for-tainacan' ) );
+		} elseif ( in_array( $reason, array( 'timeout', 'busy' ), true ) ) {
+			$this->add_error( __( 'Numbering is busy. Please retry this update shortly.', 'bauhaus-extra-metadata-for-tainacan' ) );
+		} else {
+			$this->add_error( __( 'The Sequential ID could not be verified. Please try again.', 'bauhaus-extra-metadata-for-tainacan' ) );
+		}
+		return false;
 	}
 
 	/**

@@ -11,6 +11,7 @@ namespace Bauhaus\ExtraMetadataForTainacan;
 
 use Bauhaus\ExtraMetadataForTainacan\Metadata_Types\Sequential_Id;
 use Bauhaus\ExtraMetadataForTainacan\Sequential\Number_Assigner;
+use Bauhaus\ExtraMetadataForTainacan\Sequential\Reject_Guard;
 use Bauhaus\ExtraMetadataForTainacan\Sequential\Wpdb_Sequence_Store;
 use Bauhaus\ExtraMetadataForTainacan\Sequential\Preview_Endpoint;
 use Bauhaus\ExtraMetadataForTainacan\Sequential\Duplicates_Endpoint;
@@ -83,6 +84,8 @@ class Plugin {
 	 * @return void
 	 */
 	private function register_sequential_id() {
+		Reject_Guard::get_instance()->register();
+
 		$assigner = new Number_Assigner( new Wpdb_Sequence_Store() );
 		$assigner->register();
 

@@ -1,7 +1,7 @@
 <?php
 /**
  * Unit tests for the duplicate policy: Sequence_Options parsing/sanitizing and
- * Sequential_Id::validate()'s "reject" enforcement (fail-open on DB trouble).
+ * Sequential_Id::validate()'s "reject" enforcement.
  *
  * @package Bauhaus\ExtraMetadataForTainacan
  */
@@ -23,6 +23,8 @@ class Policy_Test_Metadatum {
 	}
 	public function get_id() {
 		return $this->id; }
+	public function get_name() {
+		return 'Accession'; }
 	public function get_metadata_type_options() {
 		return $this->options; }
 }
@@ -45,7 +47,26 @@ class DuplicatePolicyTest extends TestCase {
 
 	protected function setUp(): void {
 		parent::setUp();
-		$this->wpdb      = new Bemft_Fake_Wpdb();
+		$this->wpdb      = new class() extends Bemft_Fake_Wpdb {
+			public $lock_result = '1';
+			public $lookups = array();
+			public $queries = array();
+			public $last_error = '';
+
+			public function get_var( $query = null ) {
+				$this->queries[] = $query;
+				if ( 0 === strpos( $query, 'SELECT GET_LOCK' ) ) {
+					return $this->lock_result;
+				}
+				if ( 0 === strpos( $query, 'SELECT 1 FROM' ) ) {
+					$this->lookups[] = $query;
+					if ( isset( $this->results['collisions'] ) ) {
+						return array_shift( $this->results['collisions'] );
+					}
+				}
+				return parent::get_var( $query );
+			}
+		};
 		$GLOBALS['wpdb'] = $this->wpdb;
 	}
 
@@ -98,6 +119,7 @@ class DuplicatePolicyTest extends TestCase {
 		$options = array( 'duplicate_policy' => 'allow' );
 
 		$this->assertTrue( $type->validate( $this->entity( 'AB0001', $options, 7 ) ) );
+		$this->assertSame( array(), $this->wpdb->queries );
 	}
 
 	// ---- validate() with the reject policy ----
@@ -108,6 +130,7 @@ class DuplicatePolicyTest extends TestCase {
 
 		$this->wpdb->results['get_var'] = '1'; // collision found
 		$this->assertFalse( $type->validate( $this->entity( 'AB0001', $options, 7 ) ), 'colliding value must fail validation' );
+		$this->assertSame( array( 'This Sequential ID is unavailable.' ), $type->get_errors() );
 	}
 
 	public function test_reject_passes_when_the_value_is_unique() {
@@ -126,6 +149,7 @@ class DuplicatePolicyTest extends TestCase {
 
 		$this->wpdb->results['get_var'] = null;
 		$this->assertTrue( $type->validate( $this->entity( 'AB0001', $options, 7 ) ) );
+		$this->assertStringContainsString( 'post_id != 7', $this->wpdb->lookups[0] );
 	}
 
 	public function test_reject_ignores_empty_values() {
@@ -140,15 +164,34 @@ class DuplicatePolicyTest extends TestCase {
 		$type    = new Sequential_Id();
 		$options = array( 'duplicate_policy' => 'reject' );
 
-		$this->wpdb->results['get_var'] = '1';
+		$this->wpdb->results['collisions'] = array( null, '1' );
 		$this->assertFalse( $type->validate( $this->entity( array( 'unique', 'AB0001' ), $options, 7 ) ), 'one colliding element fails the whole save' );
+		$this->assertCount( 2, $this->wpdb->lookups );
 	}
 
-	public function test_reject_fails_open_when_the_db_is_unavailable() {
+	public function test_validation_alone_does_not_reserve_the_field() {
+		$type = new Sequential_Id();
+		$options = array( 'duplicate_policy' => 'reject' );
+		$first = $this->entity( 'AB0001', $options, 7 );
+		$second = $this->entity( 'AB0002', $options, 8 );
+		$this->assertTrue( $type->validate( $first ) );
+		$this->assertTrue( $type->validate( $second ) );
+		$this->assertSame( $this->wpdb->lookups, $this->wpdb->queries );
+	}
+
+	public function test_reject_fails_when_the_collision_lookup_fails() {
+		$type = new Sequential_Id();
+		$this->wpdb->last_error = 'Database error';
+
+		$this->assertFalse( $type->validate( $this->entity( 'AB0001', array( 'duplicate_policy' => 'reject' ) ) ) );
+		$this->assertCount( 1, $this->wpdb->lookups );
+	}
+
+	public function test_reject_fails_when_the_db_is_unavailable() {
 		$type    = new Sequential_Id();
 		$options = array( 'duplicate_policy' => 'reject' );
 
-		unset( $GLOBALS['wpdb'] ); // validate() would fatal on a null wpdb...
-		$this->assertTrue( $type->validate( $this->entity( 'AB0001', $options, 7 ) ), 'infra failure must not block item saves' );
+		unset( $GLOBALS['wpdb'] );
+		$this->assertFalse( $type->validate( $this->entity( 'AB0001', $options, 7 ) ) );
 	}
 }

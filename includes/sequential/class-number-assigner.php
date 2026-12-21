@@ -119,7 +119,7 @@ class Number_Assigner {
 	}
 
 	/**
-	 * Report lock failures only to the saving editor and only for readable fields.
+	 * Report assignment failures only to the saving editor and only for readable fields.
 	 */
 	public function add_lock_errors( $data, $item, $request ) {
 		$item_id = (int) $item->get_id();
@@ -171,7 +171,7 @@ class Number_Assigner {
 		}
 
 		$this->assigning = true;
-		$wait_seconds    = self::LOCK_WAIT_SECONDS;
+		$wait_seconds    = &Reject_Guard::get_instance()->item_wait( $item_id );
 		unset( $this->lock_errors[ $item_id ] );
 		try {
 			foreach ( $sequential as $metadatum ) {
@@ -183,22 +183,15 @@ class Number_Assigner {
 					}
 				} catch ( \Throwable $e ) {
 					// A sequence failure must never break the item save.
-					$result = $e;
+					$result = new \WP_Error( 'exception' );
 				}
 
-				$field_id    = (int) $metadatum->get_id();
-				$name        = $metadatum->get_name();
-				$lock_failed = $result instanceof \WP_Error;
-				$this->log( array(
-					'event'          => $lock_failed ? 'sequence_lock_failed' : 'assignment_failed',
-					'item_id'        => $item_id,
-					'metadatum_id'   => $field_id,
-					'metadatum_name' => $name,
-					'reason'         => $lock_failed ? $result->get_error_code() : $result->getMessage(),
-					'retry'          => 'next_save',
-				) );
-				if ( $lock_failed && wp_is_rest_endpoint() ) {
-					$this->lock_errors[ $item_id ][ $field_id ] = $name;
+				$reason      = $result->get_error_code();
+				$lock_failed = in_array( $reason, array( 'timeout', 'error' ), true );
+				$event       = $lock_failed ? 'sequence_lock_failed' : 'assignment_failed';
+				self::log_failure( $event, $item_id, $metadatum, $reason, 'next_save' );
+				if ( wp_is_rest_endpoint() ) {
+					$this->lock_errors[ $item_id ][ (int) $metadatum->get_id() ] = $metadatum->get_name();
 					add_filter( 'tainacan-api-items-prepare-for-response', array( $this, 'add_lock_errors' ), 10, 3 );
 				}
 			}
@@ -244,13 +237,25 @@ class Number_Assigner {
 		return $sequential;
 	}
 
+	/** Use stable reason codes so logs never need the submitted ID or database error text. */
+	public static function log_failure( $event, $item_id, $field, $reason, $retry ) {
+		self::log( array(
+			'event'          => $event,
+			'item_id'        => (int) $item_id,
+			'metadatum_id'   => (int) $field->get_id(),
+			'metadatum_name' => $field->get_name(),
+			'reason'         => $reason,
+			'retry'          => $retry,
+		) );
+	}
+
 	/**
 	 * Log one JSON record using the destination configured by WordPress or PHP.
 	 *
 	 * @param array $message Event details.
 	 * @return void
 	 */
-	private function log( $message ) {
+	private static function log( $message ) {
 		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
 			error_log( '[bauhaus-extra-metadata][sequential-id] ' . wp_json_encode( $message, JSON_UNESCAPED_UNICODE ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 		}
@@ -295,13 +300,31 @@ class Number_Assigner {
 				}
 
 				if ( $options->fills_gaps() ) {
-					$next = $this->gap_next_number( $store, $metadatum_id, $options, true );
+					list( $next, $remaining, $high_water ) = $this->gap_candidate( $store, $metadatum_id, $options );
 				} else {
-					$next = $this->increment_next_number( $metadatum_id, $options );
-					$store->write_high_water( $metadatum_id, $next );
+					$next       = $this->increment_next_number( $metadatum_id, $options );
+					$remaining  = null;
+					$high_water = $next;
 				}
 
-				$store->assign( $item_id, $metadatum_id, Sequence_Format::format( $next, $options ) );
+				$result = $store->assign( $item_id, $metadatum_id, Sequence_Format::format( $next, $options ) );
+				if ( $result instanceof \WP_Error ) {
+					return $result;
+				}
+
+				// Under Reject we started with an empty field. Tainacan can return
+				// an entity even when WordPress declined the metadata write.
+				if ( $options->rejects_duplicates() && null === $store->stored_value( $item_id, $metadatum_id ) ) {
+					return new \WP_Error( 'write_failed' );
+				}
+
+				// Only consume a candidate after Tainacan accepts the assignment.
+				if ( null !== $remaining ) {
+					$store->write_freed_numbers( $metadatum_id, $remaining );
+				}
+				if ( null !== $high_water ) {
+					$store->write_high_water( $metadatum_id, $high_water );
+				}
 
 				return $next;
 			},
@@ -321,7 +344,7 @@ class Number_Assigner {
 	 */
 	public function preview( $metadatum_id, Sequence_Options $options ) {
 		if ( $options->fills_gaps() ) {
-			return $this->gap_next_number( $this->store, $metadatum_id, $options, false );
+			return $this->gap_candidate( $this->store, $metadatum_id, $options )[0];
 		}
 
 		return $this->increment_next_number( $metadatum_id, $options );
@@ -337,14 +360,14 @@ class Number_Assigner {
 	 * @param Sequence_Store   $store        Storage gateway.
 	 * @param int              $metadatum_id Metadatum ID.
 	 * @param Sequence_Options $options      Configuration.
-	 * @param bool             $persist      Whether to advance the persisted state.
-	 * @return int
+	 * @return array Candidate, changed free list and changed high-water mark.
+	 *               A null change means the existing state can be kept.
 	 */
-	private function gap_next_number( Sequence_Store $store, $metadatum_id, Sequence_Options $options, $persist ) {
+	private function gap_candidate( Sequence_Store $store, $metadatum_id, Sequence_Options $options ) {
 		$stored_high_water = $store->read_high_water( $metadatum_id );
 
 		if ( null === $stored_high_water ) {
-			list( $high_water, $pool ) = $this->seed_gap_state( $store, $metadatum_id, $options, $persist );
+			list( $high_water, $pool ) = $this->seed_gap_state( $store, $metadatum_id, $options );
 		} else {
 			$high_water = (int) $stored_high_water;
 			$pool       = $store->read_freed_numbers( $metadatum_id );
@@ -377,16 +400,12 @@ class Number_Assigner {
 			}
 		}
 
-		if ( $persist ) {
-			if ( $remaining !== $pool ) {
-				$store->write_freed_numbers( $metadatum_id, $remaining );
-			}
-			if ( $candidate > $persisted_mark ) {
-				$store->write_high_water( $metadatum_id, $candidate );
-			}
-		}
-
-		return $candidate;
+		$mark = max( $candidate, $persisted_mark );
+		return array(
+			$candidate,
+			null === $stored_high_water || $remaining !== $pool ? $remaining : null,
+			$mark !== $stored_high_water ? $mark : null,
+		);
 	}
 
 	/**
@@ -418,10 +437,9 @@ class Number_Assigner {
 	 * @param Sequence_Store   $store        Storage gateway.
 	 * @param int              $metadatum_id Metadatum ID.
 	 * @param Sequence_Options $options      Configuration.
-	 * @param bool             $persist      Whether to persist the seeded state.
 	 * @return array{0:int,1:int[]} [high_water, sorted free list].
 	 */
-	private function seed_gap_state( Sequence_Store $store, $metadatum_id, Sequence_Options $options, $persist ) {
+	private function seed_gap_state( Sequence_Store $store, $metadatum_id, Sequence_Options $options ) {
 		$used  = $store->used_numbers( $metadatum_id, $options );
 		$floor = $options->start() - 1;
 		$hwm   = empty( $used ) ? $floor : max( $floor, max( $used ) );
@@ -432,11 +450,6 @@ class Number_Assigner {
 			if ( ! isset( $used_set[ $n ] ) ) {
 				$pool[] = $n;
 			}
-		}
-
-		if ( $persist ) {
-			$store->write_high_water( $metadatum_id, $hwm );
-			$store->write_freed_numbers( $metadatum_id, $pool );
 		}
 
 		return array( $hwm, $pool );
@@ -561,7 +574,7 @@ class Number_Assigner {
 				$this->free_numbers( $metadatum_id, $options, (array) $values );
 			}
 		} catch ( \Throwable $e ) {
-			$this->log( array( 'event' => 'delete_bookkeeping_failed', 'item_id' => $post_id, 'reason' => $e->getMessage() ) );
+			self::log( array( 'event' => 'delete_bookkeeping_failed', 'item_id' => $post_id, 'reason' => $e->getMessage() ) );
 		}
 	}
 

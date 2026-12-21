@@ -89,7 +89,7 @@ interface Sequence_Store {
 	 * @param int    $item_id      Item post ID.
 	 * @param int    $metadatum_id Metadatum ID.
 	 * @param string $value        Composed value (e.g. "AB00042XZ").
-	 * @return void
+	 * @return true|\WP_Error
 	 */
 	public function assign( $item_id, $metadatum_id, $value );
 

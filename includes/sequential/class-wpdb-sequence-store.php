@@ -24,6 +24,9 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 	 */
 	const LOCK_TIMEOUT = 10;
 
+	/** @var \wpdb|null Autocommit reader for checks inside an import transaction. */
+	private $committed_reader;
+
 	/**
 	 * {@inheritDoc}
 	 *
@@ -70,17 +73,48 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 	 * @return bool
 	 */
 	public function used_by_other( $metadatum_id, $value, $exclude_item_id ) {
+		return true === $this->check_collision( $metadatum_id, $value, $exclude_item_id );
+	}
+
+	/**
+	 * Checks for a collision without treating a failed query as a free value.
+	 *
+	 * @param int    $metadatum_id    Metadatum ID.
+	 * @param string $value           Composed value.
+	 * @param int    $exclude_item_id Item whose own row must not count.
+	 * @param bool   $committed       Read outside the writer's transaction snapshot.
+	 * @return bool|null Null when the collision cannot be checked.
+	 */
+	public function check_collision( $metadatum_id, $value, $exclude_item_id, $committed = false ) {
 		global $wpdb;
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- collision checks must see live data.
-		$found = $wpdb->get_var(
-			$wpdb->prepare(
+		$db = $committed ? $this->committed_reader() : $wpdb;
+		if ( $committed && ! $db->ready ) {
+			return null;
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- collision checks must see live data.
+		$found = $db->get_var(
+			$db->prepare(
 				"SELECT 1 FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value = %s AND post_id != %d LIMIT 1",
 				(string) $metadatum_id,
 				(string) $value,
 				(int) $exclude_item_id
 			)
 		);
-		return null !== $found && '0' !== $found;
+		return empty( $db->last_error ) ? null !== $found && '0' !== $found : null;
+	}
+
+	/** Read committed rows without locking postmeta or changing the import transaction. */
+	private function committed_reader() {
+		if ( null === $this->committed_reader ) {
+			$this->committed_reader = new class( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST ) extends \wpdb {
+				public function db_connect( $allow_bail = true ) {
+					$this->hide_errors();
+					$this->suppress_errors();
+					return parent::db_connect( false );
+				}
+			};
+		}
+		return $this->committed_reader;
 	}
 
 	/**
@@ -135,14 +169,14 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 	 * @param int    $item_id      Item post ID.
 	 * @param int    $metadatum_id Metadatum ID.
 	 * @param string $value        Composed value.
-	 * @return void
+	 * @return true|\WP_Error
 	 */
 	public function assign( $item_id, $metadatum_id, $value ) {
 		$item      = \Tainacan\Repositories\Items::get_instance()->fetch( (int) $item_id );
 		$metadatum = \Tainacan\Repositories\Metadata::get_instance()->fetch( (int) $metadatum_id );
 
 		if ( ! ( $item instanceof \Tainacan\Entities\Item ) || ! ( $metadatum instanceof \Tainacan\Entities\Metadatum ) ) {
-			return;
+			return new \WP_Error( 'missing_entity' );
 		}
 
 		$item_metadata = new \Tainacan\Entities\Item_Metadata_Entity( $item, $metadatum );
@@ -153,9 +187,7 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 		}
 		$item_metadata->set_value( $value );
 
-		if ( $item_metadata->validate() ) {
-			\Tainacan\Repositories\Item_Metadata::get_instance()->insert( $item_metadata );
-		}
+		return Reject_Guard::get_instance()->assign( $item_metadata );
 	}
 
 	/**
@@ -167,6 +199,26 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 	 * @return mixed Callback result, or WP_Error if the lock was unavailable.
 	 */
 	public function run_locked( $key, callable $callback, &$wait_seconds = null ) {
+		$result = $this->acquire_lock( $key, $wait_seconds );
+		if ( $result instanceof \WP_Error ) {
+			return $result;
+		}
+
+		try {
+			return $callback();
+		} finally {
+			$this->release_lock( $key );
+		}
+	}
+
+	/**
+	 * Acquire a lock that must span separate validation and write hooks.
+	 *
+	 * @param string     $key          Lock name.
+	 * @param float|null $wait_seconds Remaining acquisition time, updated by reference.
+	 * @return true|\WP_Error The caller must release an acquired lock.
+	 */
+	public function acquire_lock( $key, &$wait_seconds = null ) {
 		global $wpdb;
 		$name = substr( 'bemft_' . $key, 0, 64 );
 
@@ -194,12 +246,15 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 			return new \WP_Error( 'error', 'Database error acquiring the sequence lock.' );
 		}
 
-		try {
-			return $callback();
-		} finally {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- MySQL advisory lock; nothing to cache.
-			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) );
-		}
+		return true;
+	}
+
+	/** Release one acquisition of the sequence lock on the current connection. */
+	public function release_lock( $key ) {
+		global $wpdb;
+		$name = substr( 'bemft_' . $key, 0, 64 );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- MySQL advisory lock; nothing to cache.
+		$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) );
 	}
 
 	/**

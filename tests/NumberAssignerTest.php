@@ -57,6 +57,7 @@ class Fake_Sequence_Store implements Sequence_Store {
 	}
 	public function assign( $item_id, $metadatum_id, $value ) {
 		$this->assigned[ $item_id ][ $metadatum_id ] = $value;
+		return true;
 	}
 	public function run_locked( $key, callable $callback, &$wait_seconds = null ) {
 		++$this->lock_calls;
@@ -65,6 +66,23 @@ class Fake_Sequence_Store implements Sequence_Store {
 }
 
 class NumberAssignerTest extends TestCase {
+
+	public function test_failed_assignment_preserves_the_next_number_and_free_list() {
+		$store = new class() extends Fake_Sequence_Store {
+			public function assign( $item_id, $metadatum_id, $value ) {
+				return new WP_Error( 'validation_failed', 'Rejected' );
+			}
+		};
+		$store->high_water[55] = 7;
+		$store->freed[55] = array( 3, 6 );
+		$assigner = new Number_Assigner( $store );
+		foreach ( array( 'increment', 'gap' ) as $strategy ) {
+			$options = $this->options( array( 'strategy' => $strategy, 'duplicate_policy' => 'reject' ) );
+			$this->assertNull( $assigner->assign( 101, 55, $options ) );
+			$this->assertSame( 7, $store->high_water[55] );
+			$this->assertSame( array( 3, 6 ), $store->freed[55] );
+		}
+	}
 
 	private function options( array $overrides = array() ) {
 		return Sequence_Options::from_array( $overrides );
