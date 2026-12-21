@@ -20,6 +20,6 @@ class Sequential_Strategy implements Numbering_Strategy {
 	 * {@inheritDoc}
 	 */
 	public function next( Sequence_Options $options, $high_water, array $freed_candidates = array() ) {
-		return max( $options->start(), $high_water + 1 );
+		return $high_water >= PHP_INT_MAX ? null : max( $options->start(), $high_water + 1 );
 	}
 }

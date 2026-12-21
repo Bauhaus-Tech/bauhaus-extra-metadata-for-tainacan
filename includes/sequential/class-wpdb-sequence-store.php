@@ -146,7 +146,11 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 	 */
 	public function read_high_water( $metadatum_id ) {
 		$value = get_option( $this->high_water_key( $metadatum_id ), false );
-		return false === $value || '' === $value ? null : (int) $value;
+		if ( false === $value || '' === $value ) {
+			return null;
+		}
+		// A corrupt counter cannot safely restart a never-reuse sequence.
+		return Sequence_Options::parse_number( $value ) ?? PHP_INT_MAX;
 	}
 
 	/**
@@ -279,7 +283,14 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 			return array();
 		}
 
-		$numbers = array_values( array_unique( array_map( 'intval', $value ) ) );
+		$numbers = array();
+		foreach ( $value as $entry ) {
+			$number = Sequence_Options::parse_number( $entry );
+			if ( null !== $number ) {
+				$numbers[ $number ] = true;
+			}
+		}
+		$numbers = array_keys( $numbers );
 		sort( $numbers );
 		return $numbers;
 	}

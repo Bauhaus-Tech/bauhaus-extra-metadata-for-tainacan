@@ -63,4 +63,19 @@ class SequenceFormatTest extends TestCase {
 		$this->assertTrue( $gap->fills_gaps() );
 		$this->assertSame( 1, $gap->digits(), 'digits is coerced to a minimum of 1' );
 	}
+
+	public function test_legacy_settings_cannot_produce_negative_ids_or_unbounded_padding() {
+		$options = Sequence_Options::from_array( array( 'start' => '-8', 'digits' => PHP_INT_MAX ) );
+		$this->assertSame( 1, $options->start() );
+		$this->assertSame( 64, $options->digits() );
+		$this->assertSame( 1, Sequence_Format::parse( Sequence_Format::format( 1, $options ), $options ) );
+		$this->assertSame( 1, ( new Sequence_Options( '', '', 5, PHP_INT_MAX . '0' ) )->start() );
+	}
+
+	public function test_parser_preserves_padded_integers_without_saturating_on_overflow() {
+		$options = new Sequence_Options( 'A', 'Z' );
+		$this->assertSame( 0, Sequence_Format::parse( 'A000Z', $options ) );
+		$this->assertSame( PHP_INT_MAX, Sequence_Format::parse( 'A000' . PHP_INT_MAX . 'Z', $options ) );
+		$this->assertNull( Sequence_Format::parse( 'A' . PHP_INT_MAX . '0Z', $options ) );
+	}
 }

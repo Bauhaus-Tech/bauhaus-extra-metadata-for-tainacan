@@ -14,6 +14,10 @@ Requires WordPress 6.5 or later, PHP 7.4 or later, and an active Tainacan instal
 
 Sequential ID builds an identifier from a prefix, a zero-padded number, and a suffix, such as `AB00042XZ`. The prefix, suffix, minimum digit count, and starting number are configurable. The server assigns the ID on the item's first save as a draft, published, private, pending, or scheduled item.
 
+Add Sequential ID as a top-level field. Each ID belongs to an item, so Tainacan rejects it as a child of Compound metadata. Set the padding width to 1–64 digits and the start to a whole number from 0 through the server's `PHP_INT_MAX`. For older settings, the plugin limits padding to this range and uses 1 for an invalid start. Existing IDs stay unchanged.
+
+If the counter is invalid or has reached the integer limit, **Fill gaps** can still use eligible numbers from the free list. When no number is available, the item saves, the editor identifies the affected fields, and the preview returns HTTP 409. Check the counter before retrying.
+
 The item editor shows a read-only field that catalogers can select and copy. An item awaiting assignment shows a preview when the next ID is available. The preview reserves no number, so the assigned ID can differ if another item is saved first.
 
 All Sequential ID fields share one second of lock waiting per item save. Once that time runs out, the plugin still tries each remaining field without waiting. If a lock is unavailable, the item saves and the editor lists the affected fields in one error message. Saving again retries assignment.
@@ -144,7 +148,7 @@ On the first assignment, the plugin scans existing values to initialize the stat
 | Start number lowered from 10 to 1 | Assignment can use any eligible numbers already in the pool. Resetting the sequence can recover additional gaps below the counter. |
 | Changing from **Always increment** to **Fill gaps** | Permanent deletions start feeding the free list. Resetting the sequence can recover earlier gaps. |
 | Changing from **Fill gaps** to **Always increment** | Assignment uses the counter and ignores the free list. |
-| Prefix, suffix, or digit count changed | Future IDs use the updated format. A changed prefix or suffix can exclude earlier IDs from seeding or deletion bookkeeping. Changing padding changes formatting, while parsing still accepts any run of digits. |
+| Prefix, suffix, or digit count changed | Future IDs use the updated format. A changed prefix or suffix can exclude earlier IDs from seeding or deletion bookkeeping. Changing padding changes formatting, while parsing accepts padded values that fit in a PHP integer. |
 
 ### Self-healing, limits and recovery
 

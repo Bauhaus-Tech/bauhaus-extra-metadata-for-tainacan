@@ -28,8 +28,23 @@
 	window.tainacan_extra_plugins.bemftSequenceErrors = {
 		install: function ( app ) {
 			const globals = app.config.globalProperties;
+			// Tainacan creates a child on drop, before there is a form to show errors in.
+			globals.$store.subscribeAction( {
+				error: function ( { type, payload }, state, response ) {
+					if ( type !== 'metadata/sendMetadatum' || payload.metadatumType !== 'Bauhaus\\ExtraMetadataForTainacan\\Metadata_Types\\Sequential_Id' ) {
+						return;
+					}
+					const reason = response?.data?.errors?.[0]?.metadata_type_options?.parent;
+					if ( reason ) {
+						globals.$claimApiError?.( response );
+						const message = document.createElement( 'div' );
+						message.textContent = reason;
+						globals.$buefy.snackbar.open( { type: 'is-danger', message: message.innerHTML } );
+					}
+				}
+			} );
 			globals.$store.subscribe( function ( { type, payload } ) {
-				if ( type !== 'item/setItem' || ! payload || ! payload.bemft_sequence_lock_errors ) {
+				if ( type !== 'item/setItem' || ! payload || ( ! payload.bemft_sequence_lock_errors && ! payload.bemft_sequence_exhausted ) ) {
 					return;
 				}
 				// Buefy renders the message as HTML. Keep field names and translations as text.
@@ -40,18 +55,28 @@
 					__( 'Item #%d was saved, but some identifiers could not be generated.', 'bauhaus-extra-metadata-for-tainacan' ),
 					Number( payload.id )
 				);
-				const details = document.createElement( 'p' );
-				details.textContent = __( 'Numbering was temporarily unavailable for the following fields.', 'bauhaus-extra-metadata-for-tainacan' );
-				const list = document.createElement( 'ul' );
-				list.style.listStyle = 'disc inside';
-				for ( const name of Object.values( payload.bemft_sequence_lock_errors ) ) {
-					const field = document.createElement( 'li' );
-					field.textContent = name;
-					list.appendChild( field );
+				message.appendChild( title );
+				function listFields( description, fields ) {
+					const details = document.createElement( 'p' );
+					details.textContent = description;
+					const list = document.createElement( 'ul' );
+					list.style.listStyle = 'disc inside';
+					for ( const name of Object.values( fields ) ) {
+						const field = document.createElement( 'li' );
+						field.textContent = name;
+						list.appendChild( field );
+					}
+					message.append( details, list );
 				}
-				const retry = document.createElement( 'p' );
-				retry.textContent = __( 'Save the item again to retry. Identifiers already assigned will be preserved.', 'bauhaus-extra-metadata-for-tainacan' );
-				message.append( title, details, list, retry );
+				if ( payload.bemft_sequence_exhausted ) {
+					listFields( __( 'No number is available. Check the counters for the following fields.', 'bauhaus-extra-metadata-for-tainacan' ), payload.bemft_sequence_exhausted );
+				}
+				if ( payload.bemft_sequence_lock_errors ) {
+					listFields( __( 'Numbering was temporarily unavailable for the following fields.', 'bauhaus-extra-metadata-for-tainacan' ), payload.bemft_sequence_lock_errors );
+					const retry = document.createElement( 'p' );
+					retry.textContent = __( 'Save the item again to retry. Identifiers already assigned will be preserved.', 'bauhaus-extra-metadata-for-tainacan' );
+					message.appendChild( retry );
+				}
 				globals.$buefy.snackbar.open( {
 					type: 'is-danger',
 					message: message.innerHTML,
@@ -91,6 +116,7 @@
 		data: function () {
 			return {
 				preview: '',
+				previewError: '',
 				loading: false,
 				readOnlyNote: __( 'Read only. This ID is assigned automatically.', 'bauhaus-extra-metadata-for-tainacan' ),
 				previewNote: __( 'Preview only. The final ID is assigned when you save.', 'bauhaus-extra-metadata-for-tainacan' ),
@@ -140,17 +166,21 @@
 					return;
 				}
 
+				this.previewError = '';
 				this.loading = true;
 				window.fetch(
 					restRoot() + 'bauhaus-extra-metadata/v1/sequential-id/' + metadatumId + '/preview',
 					{ headers: this.fetchHeaders(), credentials: 'same-origin' }
 				)
 					.then( function ( response ) {
-						return response.ok ? response.json() : null;
+						return response.ok || response.status === 409 ? response.json() : null;
 					} )
 					.then( function ( data ) {
 						if ( data && typeof data.next === 'string' ) {
 							self.preview = data.next;
+						} else if ( data?.code === 'bemft_sequence_exhausted' ) {
+							self.preview = '';
+							self.previewError = data.message;
 						}
 					} )
 					.catch( function () { /* preview is best-effort */ } )
@@ -204,7 +234,7 @@
 						readonly>
 					<p v-if="duplicateWarnings[index]" :id="inputId + '-warning-' + index" class="help is-danger">{{ duplicateWarnings[index] }}</p>
 				</div>
-					<p :id="inputId + '-help'" class="help">{{ isPreview ? previewNote : readOnlyNote }}</p>
+					<p :id="inputId + '-help'" class="help">{{ isPreview ? previewError || previewNote : readOnlyNote }}</p>
 			</div>`
 	};
 
@@ -213,6 +243,7 @@
 	window.tainacan_extra_components[ 'bauhaus-metadatum-form-sequential-id' ] = {
 		props: {
 			value: [ String, Object, Array ],
+			errors: Object,
 			metadatum: {
 				type: Object,
 				default: null
@@ -228,7 +259,7 @@
 				prefix: options.prefix !== undefined ? options.prefix : '',
 				suffix: options.suffix !== undefined ? options.suffix : '',
 				digits: options.digits !== undefined && options.digits !== '' ? Number( options.digits ) : 5,
-				start: options.start !== undefined && options.start !== '' ? Number( options.start ) : 1,
+				start: options.start !== undefined && options.start !== '' ? options.start : 1,
 				strategy: options.strategy === 'gap' ? 'gap' : 'increment',
 				duplicatePolicy: ( options.duplicate_policy === 'reject' || options.duplicate_policy === 'reassign' ) ? options.duplicate_policy : 'allow',
 				duplicateWarning: '',
@@ -304,6 +335,7 @@
 		},
 		template:
 			'<section class="bauhaus-sequential-id-form">' +
+				'<p v-for="(error, key) in errors" :key="key" class="help is-danger">{{ error }}</p>' +
 					'<p v-if="duplicateWarning" class="help is-danger">' +
 						'{{ duplicateWarning }}' +
 				'</p>' +
@@ -314,10 +346,10 @@
 					'<b-input v-model="suffix" name="suffix"></b-input>' +
 				'</b-field>' +
 				'<b-field :label="label(\'digits\')" :message="help(\'digits\')">' +
-					'<b-numberinput v-model="digits" name="digits" min="1" step="1" controls-position="compact"></b-numberinput>' +
+					'<b-numberinput v-model="digits" name="digits" min="1" max="64" step="1" controls-position="compact"></b-numberinput>' +
 				'</b-field>' +
 				'<b-field :label="label(\'start\')" :message="help(\'start\')">' +
-					'<b-numberinput v-model="start" name="start" step="1" controls-position="compact"></b-numberinput>' +
+					'<b-input v-model="start" name="start" inputmode="numeric" pattern="[0-9]+" required></b-input>' +
 				'</b-field>' +
 				'<b-field :label="label(\'strategy\')" :message="help(\'strategy\')">' +
 					'<b-select v-model="strategy" name="strategy" expanded>' +

@@ -52,9 +52,7 @@ class Number_Assigner {
 
 	/**
 	 * Maximum entries kept in a sequence's free list. When exceeded, the largest
-	 * freed numbers are dropped (they are simply not reused; correctness is
-	 * unaffected because fresh numbers always remain available past the
-	 * high-water mark). Bounds the option's size after mass deletions.
+	 * freed numbers are dropped to bound the option's size after mass deletions.
 	 *
 	 * @var int
 	 */
@@ -127,10 +125,11 @@ class Number_Assigner {
 			return $data;
 		}
 
-		foreach ( $this->lock_errors[ $item_id ] as $field_id => $name ) {
+		foreach ( $this->lock_errors[ $item_id ] as $field_id => list( $name, $exhausted ) ) {
 			$can_read = Sequential_Metadatum_Lookup::item_read_check( $field_id );
 			if ( $can_read( $item_id ) ) {
-				$data['bemft_sequence_lock_errors'][ $field_id ] = $name;
+				$key = $exhausted ? 'bemft_sequence_exhausted' : 'bemft_sequence_lock_errors';
+				$data[ $key ][ $field_id ] = $name;
 			}
 		}
 		unset( $this->lock_errors[ $item_id ] );
@@ -189,9 +188,10 @@ class Number_Assigner {
 				$reason      = $result->get_error_code();
 				$lock_failed = in_array( $reason, array( 'timeout', 'error' ), true );
 				$event       = $lock_failed ? 'sequence_lock_failed' : 'assignment_failed';
-				self::log_failure( $event, $item_id, $metadatum, $reason, 'next_save' );
+				$exhausted   = 'sequence_exhausted' === $reason;
+				self::log_failure( $event, $item_id, $metadatum, $reason, $exhausted ? 'check_counter' : 'next_save' );
 				if ( wp_is_rest_endpoint() ) {
-					$this->lock_errors[ $item_id ][ (int) $metadatum->get_id() ] = $metadatum->get_name();
+					$this->lock_errors[ $item_id ][ (int) $metadatum->get_id() ] = array( $metadatum->get_name(), $exhausted );
 					add_filter( 'tainacan-api-items-prepare-for-response', array( $this, 'add_lock_errors' ), 10, 3 );
 				}
 			}
@@ -265,7 +265,7 @@ class Number_Assigner {
 	 * Assigns the next number to an item's metadatum, if it has none yet.
 	 *
 	 * Runs under a per-sequence lock. Returns the assigned number, or null when
-	 * the lock is unavailable or the item already has an ID it can keep.
+	 * assignment fails, the sequence is exhausted or the item already has an ID it can keep.
 	 *
 	 * @param int              $item_id      Item post ID.
 	 * @param int              $metadatum_id Metadatum ID.
@@ -307,6 +307,10 @@ class Number_Assigner {
 					$high_water = $next;
 				}
 
+				if ( null === $next ) {
+					return new \WP_Error( 'sequence_exhausted' );
+				}
+
 				$result = $store->assign( $item_id, $metadatum_id, Sequence_Format::format( $next, $options ) );
 				if ( $result instanceof \WP_Error ) {
 					return $result;
@@ -340,7 +344,7 @@ class Number_Assigner {
 	 *
 	 * @param int              $metadatum_id Metadatum ID.
 	 * @param Sequence_Options $options      Sequence configuration.
-	 * @return int
+	 * @return int|null Null when the sequence is exhausted.
 	 */
 	public function preview( $metadatum_id, Sequence_Options $options ) {
 		if ( $options->fills_gaps() ) {
@@ -379,6 +383,9 @@ class Number_Assigner {
 
 		while ( true ) {
 			$candidate = $strategy->next( $options, $high_water, $remaining );
+			if ( null === $candidate ) {
+				return array( null, null, null );
+			}
 
 			if ( $candidate > $high_water ) {
 				// Fresh number past the mark (free list exhausted or all entries
@@ -413,14 +420,14 @@ class Number_Assigner {
 	 *
 	 * @param int              $metadatum_id Metadatum ID.
 	 * @param Sequence_Options $options      Configuration.
-	 * @return int
+	 * @return int|null Null when the sequence is exhausted.
 	 */
 	private function increment_next_number( $metadatum_id, Sequence_Options $options ) {
 		$strategy  = Numbering_Strategy_Factory::for_options( $options );
 		$candidate = $strategy->next( $options, $this->high_water( $metadatum_id, $options ) );
 
-		while ( $this->store->number_in_use( $metadatum_id, Sequence_Format::format( $candidate, $options ) ) ) {
-			++$candidate;
+		while ( null !== $candidate && $this->store->number_in_use( $metadatum_id, Sequence_Format::format( $candidate, $options ) ) ) {
+			$candidate = $strategy->next( $options, $candidate );
 		}
 		return $candidate;
 	}
@@ -446,7 +453,8 @@ class Number_Assigner {
 
 		$used_set = array_fill_keys( array_map( 'intval', $used ), true );
 		$pool     = array();
-		for ( $n = $options->start(); $n <= $hwm && count( $pool ) < self::GAP_POOL_LIMIT; ++$n ) {
+		// The highest used number cannot be a hole. Never increment PHP_INT_MAX.
+		for ( $n = $options->start(); $n < $hwm && count( $pool ) < self::GAP_POOL_LIMIT; ++$n ) {
 			if ( ! isset( $used_set[ $n ] ) ) {
 				$pool[] = $n;
 			}

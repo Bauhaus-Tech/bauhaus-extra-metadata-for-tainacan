@@ -21,6 +21,10 @@ Configure a prefix, suffix, minimum digit count, and starting number to produce 
 * **Always increment** starts at the counter plus one, or the configured starting number if it is higher. Permanent deletions leave the counter in place.
 * **Fill gaps** reuses the smallest available number from the free list. Permanent item deletions can return numbers to the list, which holds up to 10,000 entries. Trashed items keep their IDs.
 
+Add Sequential ID as a top-level field. Each ID belongs to an item, so Tainacan rejects it as a child of Compound metadata. Set the padding width to 1–64 digits and the start to a whole number from 0 through the server's `PHP_INT_MAX`. For older settings, the plugin limits padding to this range and uses 1 for an invalid start. Existing IDs stay unchanged.
+
+If the counter is invalid or has reached the integer limit, **Fill gaps** can still use eligible numbers from the free list. When no number is available, the item saves, the editor identifies the affected fields, and the preview returns HTTP 409. Check the counter before retrying.
+
 Each field has its own sequence. Both strategies check formatted candidates against stored IDs before assignment, and numbers wider than the configured digit count grow to fit. On first assignment, the plugin uses existing matching IDs to initialize the counter and, for **Fill gaps**, to recover available numbers.
 
 = Duplicate policy =

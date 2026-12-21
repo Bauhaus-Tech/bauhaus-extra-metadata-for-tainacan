@@ -157,3 +157,27 @@ msgid "%d identifier is used by multiple items."
 msgid_plural "%d identifiers are used by multiple items."
 msgstr[0] ""
 msgstr[1] ""
+
+#: includes/metadata-types/class-sequential-id.php:96
+msgid "Add Sequential ID as a top-level field. It cannot be used inside Compound metadata."
+msgstr ""
+
+#. translators: %d: Maximum padding width.
+#: includes/metadata-types/class-sequential-id.php:104
+#, php-format
+msgid "Enter a whole number from 1 to %d."
+msgstr ""
+
+#. translators: %d: Largest supported integer.
+#: includes/metadata-types/class-sequential-id.php:108
+#, php-format
+msgid "Enter a whole number from 0 to %d."
+msgstr ""
+
+#: includes/sequential/class-preview-endpoint.php:93
+msgid "No number is available. Check the Sequential ID counter."
+msgstr ""
+
+#: assets/js/sequential-id-metadata-type.js:72
+msgid "No number is available. Check the counters for the following fields."
+msgstr ""

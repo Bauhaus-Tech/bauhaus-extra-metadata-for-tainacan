@@ -13,7 +13,7 @@ defined( 'ABSPATH' ) || die( 'No script kiddies please!' );
 /**
  * First-freed-number strategy.
  */
-class Gap_Filling_Strategy implements Numbering_Strategy {
+class Gap_Filling_Strategy extends Sequential_Strategy {
 
 	/**
 	 * {@inheritDoc}
@@ -29,6 +29,6 @@ class Gap_Filling_Strategy implements Numbering_Strategy {
 				return $candidate;
 			}
 		}
-		return max( $options->start(), $high_water + 1 );
+		return parent::next( $options, $high_water );
 	}
 }

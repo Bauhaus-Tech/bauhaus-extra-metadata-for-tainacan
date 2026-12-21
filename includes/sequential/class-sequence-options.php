@@ -18,6 +18,8 @@ defined( 'ABSPATH' ) || die( 'No script kiddies please!' );
  */
 class Sequence_Options {
 
+	const MAX_DIGITS = 64;
+
 	const STRATEGY_INCREMENT = 'increment';
 	const STRATEGY_GAP       = 'gap';
 
@@ -69,10 +71,24 @@ class Sequence_Options {
 	public function __construct( $prefix = '', $suffix = '', $digits = 5, $start = 1, $strategy = self::STRATEGY_INCREMENT, $duplicate_policy = self::POLICY_ALLOW ) {
 		$this->prefix           = (string) $prefix;
 		$this->suffix           = (string) $suffix;
-		$this->digits           = max( 1, (int) $digits );
-		$this->start            = (int) $start;
+		$this->digits           = min( self::MAX_DIGITS, max( 1, (int) $digits ) );
+		$this->start            = self::parse_number( $start ) ?? 1;
 		$this->strategy         = ( self::STRATEGY_GAP === $strategy ) ? self::STRATEGY_GAP : self::STRATEGY_INCREMENT;
 		$this->duplicate_policy = self::sanitize_duplicate_policy( $duplicate_policy );
+	}
+
+	/** Read a nonnegative decimal integer without rounding or saturating at PHP_INT_MAX. */
+	public static function parse_number( $value ) {
+		if ( is_int( $value ) ) {
+			return $value >= 0 ? $value : null;
+		}
+		if ( ! is_string( $value ) || ! ctype_digit( $value ) ) {
+			return null;
+		}
+
+		$digits = ltrim( $value, '0' );
+		$number = (int) $digits;
+		return '' === $digits || (string) $number === $digits ? $number : null;
 	}
 
 	/**

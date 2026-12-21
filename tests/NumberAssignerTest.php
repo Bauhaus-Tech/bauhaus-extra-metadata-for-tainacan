@@ -380,4 +380,43 @@ class NumberAssignerTest extends TestCase {
 		$this->assertArrayNotHasKey( 55, $store->high_water, 'preview must not persist seeded state' );
 		$this->assertArrayNotHasKey( 55, $store->freed, 'preview must not persist seeded state' );
 	}
+
+	public function test_last_integer_is_issued_once_and_exhaustion_preserves_state() {
+		foreach ( array( 'increment', 'gap' ) as $strategy ) {
+			$options  = $this->options( array( 'strategy' => $strategy ) );
+			$store    = new Fake_Sequence_Store();
+			$assigner = new Number_Assigner( $store );
+			$store->high_water[55] = PHP_INT_MAX - 1;
+			$this->assertSame( PHP_INT_MAX, $assigner->assign( 1, 55, $options ) );
+			$this->assertNull( $assigner->preview( 55, $options ) );
+			$this->assertNull( $assigner->assign( 2, 55, $options ) );
+			$this->assertArrayNotHasKey( 2, $store->assigned );
+			$this->assertSame( PHP_INT_MAX, $store->high_water[55] );
+		}
+	}
+
+	public function test_occupied_last_candidate_ends_the_search() {
+		foreach ( array( 'increment', 'gap' ) as $strategy ) {
+			$options  = $this->options( array( 'strategy' => $strategy ) );
+			$store    = new Fake_Sequence_Store();
+			$assigner = new Number_Assigner( $store );
+			$store->high_water[55] = PHP_INT_MAX - 1;
+			$store->in_use_values[55][ PHP_INT_MAX ] = true;
+			$this->assertNull( $assigner->assign( 1, 55, $options ) );
+			$this->assertSame( PHP_INT_MAX - 1, $store->high_water[55] );
+			$this->assertSame( array(), $store->assigned );
+		}
+	}
+
+	public function test_gap_seeding_at_the_limit_only_issues_real_holes() {
+		$options  = $this->options( array( 'strategy' => 'gap', 'start' => PHP_INT_MAX - 1 ) );
+		$store    = new Fake_Sequence_Store();
+		$assigner = new Number_Assigner( $store );
+		$store->used[55] = array( PHP_INT_MAX );
+		$this->assertSame( PHP_INT_MAX - 1, $assigner->assign( 1, 55, $options ) );
+		$this->assertSame( array(), $store->freed[55] );
+		$this->assertNull( $assigner->preview( 55, $options ) );
+		$assigner->free_numbers( 55, $options, array( (string) PHP_INT_MAX ) );
+		$this->assertSame( PHP_INT_MAX, $assigner->assign( 2, 55, $options ) );
+	}
 }

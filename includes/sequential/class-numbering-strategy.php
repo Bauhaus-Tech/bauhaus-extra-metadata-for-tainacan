@@ -23,7 +23,7 @@ interface Numbering_Strategy {
 	 * @param Sequence_Options $options          Configuration including the start number.
 	 * @param int              $high_water       Largest number reached by the sequence.
 	 * @param int[]            $freed_candidates Reusable numbers in ascending order.
-	 * @return int
+	 * @return int|null Null when no representable number remains.
 	 */
 	public function next( Sequence_Options $options, $high_water, array $freed_candidates = array() );
 }

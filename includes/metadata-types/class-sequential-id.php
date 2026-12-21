@@ -14,6 +14,7 @@
 namespace Bauhaus\ExtraMetadataForTainacan\Metadata_Types;
 
 use Bauhaus\ExtraMetadataForTainacan\Sequential\Reject_Guard;
+use Bauhaus\ExtraMetadataForTainacan\Sequential\Sequence_Options;
 
 defined( 'ABSPATH' ) || die( 'No script kiddies please!' );
 
@@ -87,6 +88,26 @@ class Sequential_Id extends \Tainacan\Metadata_Types\Metadata_Type {
 				'description' => __( 'What to do when a saved or imported value is already held by another item: accept it as typed (Allow), refuse the save/import (Reject), or replace it with the next free number (Replace on collision).', 'bauhaus-extra-metadata-for-tainacan' ),
 			),
 		);
+	}
+
+	/** Validate field definitions, including the auto-draft created on drop. */
+	public function validate_options( \Tainacan\Entities\Metadatum $metadatum ) {
+		if ( $metadatum->get_parent() > 0 ) {
+			return array( 'parent' => __( 'Add Sequential ID as a top-level field. It cannot be used inside Compound metadata.', 'bauhaus-extra-metadata-for-tainacan' ) );
+		}
+
+		$options = $this->get_options();
+		$digits  = Sequence_Options::parse_number( $options['digits'] );
+		$errors  = array();
+		if ( null === $digits || $digits < 1 || $digits > Sequence_Options::MAX_DIGITS ) {
+			/* translators: %d: Maximum padding width. */
+			$errors['digits'] = sprintf( __( 'Enter a whole number from 1 to %d.', 'bauhaus-extra-metadata-for-tainacan' ), Sequence_Options::MAX_DIGITS );
+		}
+		if ( null === Sequence_Options::parse_number( $options['start'] ) ) {
+			/* translators: %d: Largest supported integer. */
+			$errors['start'] = sprintf( __( 'Enter a whole number from 0 to %d.', 'bauhaus-extra-metadata-for-tainacan' ), PHP_INT_MAX );
+		}
+		return $errors ?: true;
 	}
 
 	/**

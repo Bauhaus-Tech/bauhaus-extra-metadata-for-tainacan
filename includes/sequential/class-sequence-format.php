@@ -67,11 +67,6 @@ class Sequence_Format {
 			$value = substr( $value, 0, strlen( $value ) - $suffix_len );
 		}
 
-		// The middle must be a run of digits.
-		if ( '' === $value || ! ctype_digit( $value ) ) {
-			return null;
-		}
-
-		return (int) $value;
+		return Sequence_Options::parse_number( $value );
 	}
 }
