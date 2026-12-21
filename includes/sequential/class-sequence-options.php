@@ -18,7 +18,8 @@ defined( 'ABSPATH' ) || die( 'No script kiddies please!' );
  */
 class Sequence_Options {
 
-	const MAX_DIGITS = 64;
+	const MAX_DIGITS       = 64;
+	const MAX_AFFIX_LENGTH = 64;
 
 	const STRATEGY_INCREMENT = 'increment';
 	const STRATEGY_GAP       = 'gap';
@@ -36,6 +37,9 @@ class Sequence_Options {
 	 * @var string
 	 */
 	private $suffix;
+
+	/** @var bool Older definitions may predate validation. */
+	private $valid_format;
 
 	/**
 	 * @var int
@@ -69,12 +73,25 @@ class Sequence_Options {
 	 * @param string $duplicate_policy One of POLICY_ALLOW | POLICY_REJECT | POLICY_REASSIGN.
 	 */
 	public function __construct( $prefix = '', $suffix = '', $digits = 5, $start = 1, $strategy = self::STRATEGY_INCREMENT, $duplicate_policy = self::POLICY_ALLOW ) {
-		$this->prefix           = (string) $prefix;
-		$this->suffix           = (string) $suffix;
+		$this->valid_format     = self::valid_affix( 'prefix', $prefix ) && self::valid_affix( 'suffix', $suffix );
+		$this->prefix           = is_string( $prefix ) ? $prefix : '';
+		$this->suffix           = is_string( $suffix ) ? $suffix : '';
 		$this->digits           = min( self::MAX_DIGITS, max( 1, (int) $digits ) );
 		$this->start            = self::parse_number( $start ) ?? 1;
 		$this->strategy         = ( self::STRATEGY_GAP === $strategy ) ? self::STRATEGY_GAP : self::STRATEGY_INCREMENT;
 		$this->duplicate_policy = self::sanitize_duplicate_policy( $duplicate_policy );
+	}
+
+	public function has_valid_format() {
+		return $this->valid_format;
+	}
+
+	/** Tainacan trims the complete ID. Spaces next to the number are safe. */
+	public static function valid_affix( $key, $value ) {
+		return is_string( $value )
+			&& strlen( $value ) <= 4 * self::MAX_AFFIX_LENGTH
+			&& ( 'prefix' === $key ? ' ' !== substr( $value, 0, 1 ) : ' ' !== substr( $value, -1 ) )
+			&& 1 === preg_match( '/\A[\p{L}\p{M}\p{N}\p{P}\p{S} ]{0,' . self::MAX_AFFIX_LENGTH . '}\z/u', $value );
 	}
 
 	/** Read a nonnegative decimal integer without rounding or saturating at PHP_INT_MAX. */
@@ -101,8 +118,8 @@ class Sequence_Options {
 		$options = is_array( $options ) ? $options : array();
 
 		return new self(
-			isset( $options['prefix'] ) ? $options['prefix'] : '',
-			isset( $options['suffix'] ) ? $options['suffix'] : '',
+			array_key_exists( 'prefix', $options ) ? $options['prefix'] : '',
+			array_key_exists( 'suffix', $options ) ? $options['suffix'] : '',
 			isset( $options['digits'] ) && '' !== $options['digits'] ? $options['digits'] : 5,
 			isset( $options['start'] ) && '' !== $options['start'] ? $options['start'] : 1,
 			isset( $options['strategy'] ) ? $options['strategy'] : self::STRATEGY_INCREMENT,

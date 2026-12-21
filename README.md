@@ -14,6 +14,8 @@ Requires WordPress 6.5 or later, PHP 7.4 or later, and an active Tainacan instal
 
 Sequential ID builds an identifier from a prefix, a zero-padded number, and a suffix, such as `AB00042XZ`. The prefix, suffix, minimum digit count, and starting number are configurable. The server assigns the ID on the item's first save as a draft, published, private, pending, or scheduled item.
 
+The prefix and suffix each accept up to 64 Unicode code points. Letters, accents, numbers, punctuation, symbols and ordinary spaces are allowed. Angle brackets and ampersands appear as literal text. Spaces can sit next to the number, as in `Nº 00042 A`. The prefix cannot start with a space and the suffix cannot end with one. The plugin rejects control characters, line breaks and invisible formatting characters. If an older field has invalid settings, correct them to resume numbering.
+
 Add Sequential ID as a top-level field. Each ID belongs to an item, so Tainacan rejects it as a child of Compound metadata. Set the padding width to 1–64 digits and the start to a whole number from 0 through the server's `PHP_INT_MAX`. For older settings, the plugin limits padding to this range and uses 1 for an invalid start. Existing IDs stay unchanged.
 
 If the counter is invalid or has reached the integer limit, **Fill gaps** can still use eligible numbers from the free list. When no number is available, the item saves, the editor identifies the affected fields, and the preview returns HTTP 409. Check the counter before retrying.

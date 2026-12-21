@@ -14,6 +14,7 @@
 namespace Bauhaus\ExtraMetadataForTainacan\Metadata_Types;
 
 use Bauhaus\ExtraMetadataForTainacan\Sequential\Reject_Guard;
+use Bauhaus\ExtraMetadataForTainacan\Sequential\Sequence_Format;
 use Bauhaus\ExtraMetadataForTainacan\Sequential\Sequence_Options;
 
 defined( 'ABSPATH' ) || die( 'No script kiddies please!' );
@@ -65,11 +66,13 @@ class Sequential_Id extends \Tainacan\Metadata_Types\Metadata_Type {
 		return array(
 			'prefix'   => array(
 				'title'       => __( 'Prefix', 'bauhaus-extra-metadata-for-tainacan' ),
-				'description' => __( 'Text placed before the number, e.g. "AB".', 'bauhaus-extra-metadata-for-tainacan' ),
+				/* translators: %d: Maximum prefix length. */
+				'description' => sprintf( __( 'Use up to %d printable characters for the prefix, with no leading space.', 'bauhaus-extra-metadata-for-tainacan' ), Sequence_Options::MAX_AFFIX_LENGTH ),
 			),
 			'suffix'   => array(
 				'title'       => __( 'Suffix', 'bauhaus-extra-metadata-for-tainacan' ),
-				'description' => __( 'Text placed after the number, e.g. "XZ".', 'bauhaus-extra-metadata-for-tainacan' ),
+				/* translators: %d: Maximum suffix length. */
+				'description' => sprintf( __( 'Use up to %d printable characters for the suffix, with no trailing space.', 'bauhaus-extra-metadata-for-tainacan' ), Sequence_Options::MAX_AFFIX_LENGTH ),
 			),
 			'digits'   => array(
 				'title'       => __( 'Number of digits', 'bauhaus-extra-metadata-for-tainacan' ),
@@ -90,6 +93,34 @@ class Sequential_Id extends \Tainacan\Metadata_Types\Metadata_Type {
 		);
 	}
 
+	/** Tainacan passes option arrays directly to update_post_meta(), which unslashes them. */
+	public static function preserve_backslashes( $field ) {
+		if ( self::class !== $field->get_metadata_type() ) {
+			return;
+		}
+		$options = $field->get_mapped_property( 'metadata_type_options' );
+		foreach ( array( 'prefix', 'suffix' ) as $key ) {
+			if ( is_string( $options[ $key ] ?? null ) && false !== strpos( $options[ $key ], '\\' ) ) {
+				$field->set_metadata_type_options( wp_slash( $options ) );
+				return;
+			}
+		}
+	}
+
+	/** The details panel inserts this summary as HTML. Render only known options as text. */
+	public function get_options_as_html() {
+		$html    = '';
+		$options = $this->get_options();
+		foreach ( $this->get_form_labels() as $key => $label ) {
+			$value = $options[ $key ] ?? '';
+			if ( is_scalar( $value ) && '' !== (string) $value ) {
+				$html .= '<div class="field"><div class="label">' . esc_html( $label['title'] ) . '</div>';
+				$html .= '<div class="value">' . esc_html( Sequence_Format::to_storage( (string) $value ) ) . '</div></div>';
+			}
+		}
+		return $html;
+	}
+
 	/** Validate field definitions, including the auto-draft created on drop. */
 	public function validate_options( \Tainacan\Entities\Metadatum $metadatum ) {
 		if ( $metadatum->get_parent() > 0 ) {
@@ -99,6 +130,11 @@ class Sequential_Id extends \Tainacan\Metadata_Types\Metadata_Type {
 		$options = $this->get_options();
 		$digits  = Sequence_Options::parse_number( $options['digits'] );
 		$errors  = array();
+		foreach ( array( 'prefix', 'suffix' ) as $key ) {
+			if ( ! Sequence_Options::valid_affix( $key, $options[ $key ] ) ) {
+				$errors[ $key ] = $this->get_form_labels()[ $key ]['description'];
+			}
+		}
 		if ( null === $digits || $digits < 1 || $digits > Sequence_Options::MAX_DIGITS ) {
 			/* translators: %d: Maximum padding width. */
 			$errors['digits'] = sprintf( __( 'Enter a whole number from 1 to %d.', 'bauhaus-extra-metadata-for-tainacan' ), Sequence_Options::MAX_DIGITS );
@@ -132,6 +168,26 @@ class Sequential_Id extends \Tainacan\Metadata_Types\Metadata_Type {
 			$this->add_error( __( 'The Sequential ID could not be verified. Please try again.', 'bauhaus-extra-metadata-for-tainacan' ) );
 		}
 		return false;
+	}
+
+	/** Keep plain-text exports and the editor consistent with the preview. */
+	public static function plain_value( $value, $entity ) {
+		if ( is_string( $value ) && false === strpos( $value, '&' ) ) {
+			return $value;
+		}
+		$field = $entity->get_metadatum();
+		if ( ! $field || self::class !== $field->get_metadata_type() ) {
+			return $value;
+		}
+		return is_array( $value ) ? array_map( array( Sequence_Format::class, 'from_storage' ), $value ) : Sequence_Format::from_storage( $value );
+	}
+
+	/** Leave Tainacan's separate HTML representation escaped. */
+	public static function plain_item_value( $data, $entity ) {
+		if ( isset( $data['value'] ) ) {
+			$data['value'] = self::plain_value( $data['value'], $entity );
+		}
+		return $data;
 	}
 
 	/**

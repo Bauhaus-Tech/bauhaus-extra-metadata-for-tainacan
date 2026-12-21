@@ -56,7 +56,7 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 
 		$numbers = array();
 		foreach ( $values as $value ) {
-			$number = Sequence_Format::parse( $value, $options );
+			$number = Sequence_Format::parse( Sequence_Format::from_storage( $value ), $options );
 			if ( null !== $number ) {
 				$numbers[ $number ] = true;
 			}
@@ -184,6 +184,7 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 		}
 
 		$item_metadata = new \Tainacan\Entities\Item_Metadata_Entity( $item, $metadatum );
+		$value = Sequence_Format::to_storage( $value );
 		if ( $item_metadata->is_multiple() ) {
 			$values    = $item_metadata->get_value_as_array();
 			$values[0] = $value;
@@ -323,7 +324,7 @@ class Wpdb_Sequence_Store implements Sequence_Store {
 			$wpdb->prepare(
 				"SELECT 1 FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value = %s LIMIT 1",
 				(string) $metadatum_id,
-				(string) $value
+				Sequence_Format::to_storage( $value )
 			)
 		);
 		return null !== $found && '0' !== $found;

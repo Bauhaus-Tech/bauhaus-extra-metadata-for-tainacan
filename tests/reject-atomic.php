@@ -53,7 +53,7 @@ try {
 	$scope = array( 'collection_id' => $collection->get_id() );
 	$field = $post( Metadatum::get_post_type(), $scope + array(
 		'metadata_type'         => Number_Assigner::METADATA_TYPE,
-		'metadata_type_options' => array( 'duplicate_policy' => 'reject' ),
+		'metadata_type_options' => array( 'duplicate_policy' => 'reject', 'prefix' => '<N&>', 'suffix' => '&lt;' ),
 	) );
 	$first  = $post( $collection->get_db_identifier(), $scope );
 	$second = $post( $collection->get_db_identifier(), $scope );
@@ -163,6 +163,12 @@ try {
 				$failures[] = 'A stale write changed the stored value.';
 			}
 		}
+	}
+
+	$literal = '<N&>00042&lt;';
+	$imported = $import( $literal );
+	if ( '&lt;N&amp;&gt;00042&amp;lt;' !== $stored( $imported ) || 400 !== $save( $second, $field, $literal ) ) {
+		$failures[] = 'REST must reject the same literal ID that CSV stored.';
 	}
 
 	$other = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );

@@ -120,6 +120,7 @@ class Duplicate_Auditor {
 	 */
 	public function others_with_value( $metadatum_id, $value, $exclude_item_id ) {
 		global $wpdb;
+		$value = Sequence_Format::to_storage( $value );
 		if ( $this->can_read_item ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check visibility against live matches.
 			$ids = $wpdb->get_col(
@@ -166,7 +167,7 @@ class Duplicate_Auditor {
 		$grouped = array();
 		if ( is_array( $rows ) ) {
 			foreach ( $rows as $row ) {
-				$value = (string) $row['meta_value'];
+				$value = Sequence_Format::from_storage( (string) $row['meta_value'] );
 				if ( '' === $value || ! isset( $row['post_id'] ) ) {
 					continue;
 				}

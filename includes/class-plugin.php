@@ -85,6 +85,9 @@ class Plugin {
 	 */
 	private function register_sequential_id() {
 		Reject_Guard::get_instance()->register();
+		add_action( 'tainacan-pre-insert-tainacan-metadatum', array( Sequential_Id::class, 'preserve_backslashes' ) );
+		add_filter( 'tainacan-item-metadata-get-value-as-string', array( Sequential_Id::class, 'plain_value' ), 10, 2 );
+		add_filter( 'tainacan-item-metadata-to-array', array( Sequential_Id::class, 'plain_item_value' ), 10, 2 );
 
 		$assigner = new Number_Assigner( new Wpdb_Sequence_Store() );
 		$assigner->register();

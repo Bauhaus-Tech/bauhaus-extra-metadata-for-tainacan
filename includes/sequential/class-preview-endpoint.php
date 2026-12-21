@@ -90,6 +90,9 @@ class Preview_Endpoint {
 		$options = Sequence_Options::from_array( $metadatum->get_metadata_type_options() );
 		$next    = $this->assigner->preview( (int) $metadatum->get_id(), $options );
 		if ( null === $next ) {
+			if ( ! $options->has_valid_format() ) {
+				return new \WP_Error( 'bemft_sequence_invalid_format', __( 'Check the Sequential ID prefix and suffix.', 'bauhaus-extra-metadata-for-tainacan' ), array( 'status' => 409 ) );
+			}
 			return new \WP_Error( 'bemft_sequence_exhausted', __( 'No number is available. Check the Sequential ID counter.', 'bauhaus-extra-metadata-for-tainacan' ), array( 'status' => 409 ) );
 		}
 

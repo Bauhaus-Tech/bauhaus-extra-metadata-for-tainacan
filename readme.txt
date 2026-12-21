@@ -16,6 +16,8 @@ An independent add-on by Bauhaus Tech that extends the metadata types available 
 
 Configure a prefix, suffix, minimum digit count, and starting number to produce identifiers such as `AB00001XZ`. The server assigns the identifier on the item's first save as a draft, published, private, pending, or scheduled item. The item editor displays a read-only field that cataloguers can select and copy. An item awaiting assignment can show a preview. The preview reserves no number, so the final ID can differ if another item is saved first.
 
+The prefix and suffix each accept up to 64 Unicode code points. Letters, accents, numbers, punctuation, symbols and ordinary spaces are allowed. Angle brackets and ampersands appear as literal text. Spaces can sit next to the number, as in `Nº 00042 A`. The prefix cannot start with a space and the suffix cannot end with one. The plugin rejects control characters, line breaks and invisible formatting characters. If an older field has invalid settings, correct them to resume numbering.
+
 = Numbering strategies =
 
 * **Always increment** starts at the counter plus one, or the configured starting number if it is higher. Permanent deletions leave the counter in place.

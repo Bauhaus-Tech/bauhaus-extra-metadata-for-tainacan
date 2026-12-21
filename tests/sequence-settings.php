@@ -53,7 +53,13 @@ try {
 		'parent'        => $parent,
 	) ), 'parent' );
 	$reject( $request( array( 'parent' => $parent ), $field ), 'parent' );
-	foreach ( array( 'digits' => array( 0, 65, '1e3', array() ), 'start' => array( -1, 1.5, 'abc', true, PHP_INT_MAX . '0' ) ) as $key => $values ) {
+	$invalid = array(
+		'digits' => array( 0, 65, '1e3', array() ),
+		'start'  => array( -1, 1.5, 'abc', true, PHP_INT_MAX . '0' ),
+		'prefix' => array( ' A', "A\nB", array(), false, str_repeat( '界', 65 ) ),
+		'suffix' => array( 'Z ', "\u{202e}", true, null, str_repeat( '📚', 65 ) ),
+	);
+	foreach ( $invalid as $key => $values ) {
 		foreach ( $values as $value ) {
 			$reject( $request( array( 'metadata_type_options' => array( $key => $value ) ), $field ), $key );
 		}
@@ -78,6 +84,27 @@ try {
 		$failures[] = 'Invalid pool entries must be ignored.';
 	}
 
+	$legacy = $create( Number_Assigner::METADATA_TYPE );
+	update_post_meta( $legacy, 'metadata_type_options', array( 'prefix' => str_repeat( 'x', 65 ) ) );
+	if ( 'bemft_sequence_invalid_format' !== ( rest_do_request( "/bauhaus-extra-metadata/v1/sequential-id/$legacy/preview" )->get_data()['code'] ?? null ) ) {
+		$failures[] = 'Invalid legacy format should block the preview.';
+	}
+
+	$prefix = 'Nº A&B %20 <b>\\';
+	$suffix = '</b> &lt;';
+	$text = $create( Number_Assigner::METADATA_TYPE, array( 'prefix' => $prefix, 'suffix' => $suffix, 'strategy' => 'gap' ) );
+	$get = new WP_REST_Request( 'GET', "$route/$text" );
+	$get->set_query_params( array( 'context' => 'edit', 'include_options_as_html' => 'yes' ) );
+	$summary = rest_do_request( $get )->get_data()['options_as_html'];
+	if ( false === strpos( $summary, 'Nº A&amp;B %20 &lt;b&gt;' ) || false === strpos( $summary, '&lt;/b&gt; &amp;lt;' ) ) {
+		$failures[] = "Unexpected options HTML: $summary";
+	}
+	$base = "/bauhaus-extra-metadata/v1/sequential-id/$text";
+	$literal = $prefix . '00001' . $suffix;
+	if ( $literal !== rest_do_request( "$base/preview" )->get_data()['next'] ) {
+		$failures[] = 'Preview changed the literal ID.';
+	}
+
 	// A blocked sequence must not interrupt assignment to a healthy one.
 	$entity = new Collection( $collection );
 	$entity->register_collection_item_post_type();
@@ -94,11 +121,45 @@ try {
 	if ( 200 !== $result->get_status() || ! isset( $result->get_data()['bemft_sequence_exhausted'][ $limited ] ) ) {
 		$failures[] = 'Missing exhaustion notice on item save.';
 	}
+	if ( ! isset( $result->get_data()['bemft_sequence_invalid_format'][ $legacy ] ) || '' !== get_post_meta( $item, $legacy, true ) ) {
+		$failures[] = 'Invalid legacy settings should be reported without assigning an ID.';
+	}
 	if ( '' !== get_post_meta( $item, $limited, true ) || '-1' !== (string) get_option( "bemft_seqid_hw_$limited" ) ) {
 		$failures[] = 'Invalid counter or item was overwritten.';
 	}
 	if ( str_repeat( '0', 64 ) !== get_post_meta( $item, $field, true ) ) {
 		$failures[] = 'Expected zero in the healthy field.';
+	}
+
+	$path = '/' . TAINACAN_REST_NAMESPACE . "/item/$item/metadata/$text";
+	$data = rest_do_request( $path )->get_data();
+	if ( $literal !== $data['value'] || $literal !== $data['value_as_string'] || 'Nº A&amp;B %20 &lt;b&gt;\\00001&lt;/b&gt; &amp;lt;' !== $data['value_as_html'] ) {
+		$failures[] = 'Unexpected item representation: ' . wp_json_encode( array_intersect_key( $data, array_flip( array( 'value', 'value_as_string', 'value_as_html' ) ) ) );
+	}
+	$check = new WP_REST_Request( 'GET', "$base/duplicates" );
+	$check->set_query_params( array( 'value' => $literal ) );
+	if ( 1 !== rest_do_request( $check )->get_data()['other_items'] ) {
+		$failures[] = 'Could not find a literal ID.';
+	}
+	$put = new WP_REST_Request( 'PUT', $path );
+	$put->set_body( wp_json_encode( array( 'values' => array( $literal ) ) ) );
+	if ( $literal !== rest_do_request( $put )->get_data()['value'] ) {
+		$failures[] = 'Saving a literal ID changed its value.';
+	}
+	foreach ( array( 0, false ) as $high_water ) {
+		if ( false === $high_water ) {
+			delete_option( "bemft_seqid_hw_$text" );
+		} else {
+			update_option( "bemft_seqid_hw_$text", $high_water );
+		}
+		if ( $prefix . '00002' . $suffix !== rest_do_request( "$base/preview" )->get_data()['next'] ) {
+			$failures[] = 'Collision detection or seeding missed a literal ID.';
+		}
+	}
+	update_option( "bemft_seqid_hw_$text", 1 );
+	wp_delete_post( $item, true );
+	if ( array( 1 ) !== $store->read_freed_numbers( $text ) ) {
+		$failures[] = 'Deleting a literal ID did not free its number.';
 	}
 	if ( $failures ) {
 		throw new RuntimeException( implode( "\n", $failures ) );

@@ -44,7 +44,7 @@
 				}
 			} );
 			globals.$store.subscribe( function ( { type, payload } ) {
-				if ( type !== 'item/setItem' || ! payload || ( ! payload.bemft_sequence_lock_errors && ! payload.bemft_sequence_exhausted ) ) {
+				if ( type !== 'item/setItem' || ! payload || ( ! payload.bemft_sequence_lock_errors && ! payload.bemft_sequence_exhausted && ! payload.bemft_sequence_invalid_format ) ) {
 					return;
 				}
 				// Buefy renders the message as HTML. Keep field names and translations as text.
@@ -67,6 +67,9 @@
 						list.appendChild( field );
 					}
 					message.append( details, list );
+				}
+				if ( payload.bemft_sequence_invalid_format ) {
+					listFields( __( 'Check the prefix and suffix for the following fields.', 'bauhaus-extra-metadata-for-tainacan' ), payload.bemft_sequence_invalid_format );
 				}
 				if ( payload.bemft_sequence_exhausted ) {
 					listFields( __( 'No number is available. Check the counters for the following fields.', 'bauhaus-extra-metadata-for-tainacan' ), payload.bemft_sequence_exhausted );
@@ -178,7 +181,7 @@
 					.then( function ( data ) {
 						if ( data && typeof data.next === 'string' ) {
 							self.preview = data.next;
-						} else if ( data?.code === 'bemft_sequence_exhausted' ) {
+						} else if ( data?.code === 'bemft_sequence_exhausted' || data?.code === 'bemft_sequence_invalid_format' ) {
 							self.preview = '';
 							self.previewError = data.message;
 						}
@@ -339,11 +342,11 @@
 					'<p v-if="duplicateWarning" class="help is-danger">' +
 						'{{ duplicateWarning }}' +
 				'</p>' +
-				'<b-field :label="label(\'prefix\')">' +
-					'<b-input v-model="prefix" name="prefix"></b-input>' +
+				'<b-field :label="label(\'prefix\')" :message="help(\'prefix\')">' +
+					'<b-input v-model="prefix" name="prefix" pattern="(?! ).{0,64}"></b-input>' +
 				'</b-field>' +
-				'<b-field :label="label(\'suffix\')">' +
-					'<b-input v-model="suffix" name="suffix"></b-input>' +
+				'<b-field :label="label(\'suffix\')" :message="help(\'suffix\')">' +
+					'<b-input v-model="suffix" name="suffix" pattern="(?!.* $).{0,64}"></b-input>' +
 				'</b-field>' +
 				'<b-field :label="label(\'digits\')" :message="help(\'digits\')">' +
 					'<b-numberinput v-model="digits" name="digits" min="1" max="64" step="1" controls-position="compact"></b-numberinput>' +

@@ -125,10 +125,9 @@ class Number_Assigner {
 			return $data;
 		}
 
-		foreach ( $this->lock_errors[ $item_id ] as $field_id => list( $name, $exhausted ) ) {
+		foreach ( $this->lock_errors[ $item_id ] as $field_id => list( $name, $key ) ) {
 			$can_read = Sequential_Metadatum_Lookup::item_read_check( $field_id );
 			if ( $can_read( $item_id ) ) {
-				$key = $exhausted ? 'bemft_sequence_exhausted' : 'bemft_sequence_lock_errors';
 				$data[ $key ][ $field_id ] = $name;
 			}
 		}
@@ -188,10 +187,11 @@ class Number_Assigner {
 				$reason      = $result->get_error_code();
 				$lock_failed = in_array( $reason, array( 'timeout', 'error' ), true );
 				$event       = $lock_failed ? 'sequence_lock_failed' : 'assignment_failed';
-				$exhausted   = 'sequence_exhausted' === $reason;
-				self::log_failure( $event, $item_id, $metadatum, $reason, $exhausted ? 'check_counter' : 'next_save' );
+				$retry = array( 'sequence_exhausted' => 'check_counter', 'sequence_invalid_format' => 'check_format' );
+				self::log_failure( $event, $item_id, $metadatum, $reason, $retry[ $reason ] ?? 'next_save' );
 				if ( wp_is_rest_endpoint() ) {
-					$this->lock_errors[ $item_id ][ (int) $metadatum->get_id() ] = array( $metadatum->get_name(), $exhausted );
+					$key = isset( $retry[ $reason ] ) ? 'bemft_' . $reason : 'bemft_sequence_lock_errors';
+					$this->lock_errors[ $item_id ][ (int) $metadatum->get_id() ] = array( $metadatum->get_name(), $key );
 					add_filter( 'tainacan-api-items-prepare-for-response', array( $this, 'add_lock_errors' ), 10, 3 );
 				}
 			}
@@ -290,6 +290,9 @@ class Number_Assigner {
 		if ( ! $this->needs_assignment( $item_id, $metadatum_id, $options ) ) {
 			return null;
 		}
+		if ( ! $options->has_valid_format() ) {
+			return new \WP_Error( 'sequence_invalid_format' );
+		}
 
 		$store = $this->store;
 		return $store->run_locked(
@@ -344,9 +347,12 @@ class Number_Assigner {
 	 *
 	 * @param int              $metadatum_id Metadatum ID.
 	 * @param Sequence_Options $options      Sequence configuration.
-	 * @return int|null Null when the sequence is exhausted.
+	 * @return int|null Null when the sequence is exhausted or its format is invalid.
 	 */
 	public function preview( $metadatum_id, Sequence_Options $options ) {
+		if ( ! $options->has_valid_format() ) {
+			return null;
+		}
 		if ( $options->fills_gaps() ) {
 			return $this->gap_candidate( $this->store, $metadatum_id, $options )[0];
 		}
@@ -505,7 +511,7 @@ class Number_Assigner {
 			if ( ! is_string( $value ) ) {
 				continue; // Serialized/nested meta values are not sequence values.
 			}
-			$number = Sequence_Format::parse( $value, $options );
+			$number = Sequence_Format::parse( Sequence_Format::from_storage( $value ), $options );
 			if ( null !== $number && $number >= $options->start() ) {
 				$frees[ $number ] = true;
 			}

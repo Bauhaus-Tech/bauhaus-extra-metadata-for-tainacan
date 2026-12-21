@@ -66,9 +66,7 @@ class Duplicates_Endpoint {
 						'type' => 'boolean',
 					),
 					'value'        => array(
-						'required'          => false,
-						'type'              => 'string',
-						'sanitize_callback' => 'sanitize_text_field',
+						'type' => 'string',
 					),
 					'exclude_item' => array(
 						'required'          => false,

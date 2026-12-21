@@ -11,6 +11,21 @@ use Bauhaus\ExtraMetadataForTainacan\Sequential\Sequence_Format;
 
 class SequenceFormatTest extends TestCase {
 
+	public function test_affixes_are_bounded_unicode_text() {
+		foreach ( array( 'prefix', 'suffix' ) as $key ) {
+			foreach ( array( '', '0', 'São Nº 中文', "a\u{0301}", '<b>&"\'/>', str_repeat( '📚', 64 ) ) as $text ) {
+				$this->assertTrue( Sequence_Options::valid_affix( $key, $text ) );
+			}
+			foreach ( array( null, true, 1, array(), new stdClass(), "\xff", "\0", "a\tb", "a\nb", "\u{007f}", "\u{202e}", "\u{200b}", "\u{2028}", str_repeat( '📚', 65 ) ) as $text ) {
+				$this->assertFalse( Sequence_Options::valid_affix( $key, $text ) );
+			}
+		}
+		$this->assertTrue( Sequence_Options::valid_affix( 'prefix', 'Nº ' ) );
+		$this->assertTrue( Sequence_Options::valid_affix( 'suffix', ' A' ) );
+		$this->assertFalse( Sequence_Options::valid_affix( 'prefix', ' Nº' ) );
+		$this->assertFalse( Sequence_Options::valid_affix( 'suffix', 'A ' ) );
+	}
+
 	public function test_format_pads_and_wraps() {
 		$opts = new Sequence_Options( 'AB', 'XZ', 5, 1 );
 		$this->assertSame( 'AB00001XZ', Sequence_Format::format( 1, $opts ) );

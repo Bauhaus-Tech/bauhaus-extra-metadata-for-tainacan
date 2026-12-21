@@ -51,16 +51,20 @@ msgstr ""
 msgid "Prefix"
 msgstr ""
 
-#: includes/metadata-types/class-sequential-id.php:68
-msgid "Text placed before the number, e.g. \"AB\"."
+#. translators: %d: Maximum prefix length.
+#: includes/metadata-types/class-sequential-id.php:70
+#, php-format
+msgid "Use up to %d printable characters for the prefix, with no leading space."
 msgstr ""
 
 #: includes/metadata-types/class-sequential-id.php:71
 msgid "Suffix"
 msgstr ""
 
-#: includes/metadata-types/class-sequential-id.php:72
-msgid "Text placed after the number, e.g. \"XZ\"."
+#. translators: %d: Maximum suffix length.
+#: includes/metadata-types/class-sequential-id.php:75
+#, php-format
+msgid "Use up to %d printable characters for the suffix, with no trailing space."
 msgstr ""
 
 #: includes/metadata-types/class-sequential-id.php:75
@@ -180,4 +184,12 @@ msgstr ""
 
 #: assets/js/sequential-id-metadata-type.js:72
 msgid "No number is available. Check the counters for the following fields."
+msgstr ""
+
+#: includes/sequential/class-preview-endpoint.php:94
+msgid "Check the Sequential ID prefix and suffix."
+msgstr ""
+
+#: assets/js/sequential-id-metadata-type.js:72
+msgid "Check the prefix and suffix for the following fields."
 msgstr ""

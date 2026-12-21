@@ -110,7 +110,11 @@ class Reject_Guard {
 			if ( ! $options->rejects_duplicates() ) {
 				return true;
 			}
-			$values = array_filter( array_map( 'strval', (array) $entity->get_value() ), 'strlen' );
+			$value = $entity->get_value();
+			if ( ! $before_write && $entity !== $this->generated ) {
+				$value = self::prepare_input( $value, $options );
+			}
+			$values = array_filter( array_map( 'strval', (array) $value ), 'strlen' );
 			if ( ! $values ) {
 				return true;
 			}
@@ -148,6 +152,14 @@ class Reject_Guard {
 		return false;
 	}
 
+	/** Match generated storage for REST and imports without changing unrelated imported values. */
+	private static function prepare_input( $value, Sequence_Options $options ) {
+		$prepare = static function ( $part ) use ( $options ) {
+			return null !== Sequence_Format::parse( $part, $options ) ? Sequence_Format::to_storage( $part ) : $part;
+		};
+		return is_array( $value ) ? array_map( $prepare, $value ) : $prepare( $value );
+	}
+
 	/**
 	 * Direct repository callers may validate several entities before saving.
 	 * Recheck at the write boundary, before Tainacan deletes any old values.
@@ -160,6 +172,8 @@ class Reject_Guard {
 		if ( Number_Assigner::METADATA_TYPE !== $field->get_metadata_type() ) {
 			return;
 		}
+		$options = Sequence_Options::from_array( $field->get_metadata_type_options() );
+		$entity->set_value( self::prepare_input( $entity->get_value(), $options ) );
 		$key = 'seqid_' . (int) $field->get_id();
 		if ( isset( $this->pending[ $key ] ) && $entity === $this->pending[ $key ]->get() ) {
 			return;

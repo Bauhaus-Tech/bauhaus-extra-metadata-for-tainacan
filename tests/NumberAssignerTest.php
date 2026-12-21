@@ -67,6 +67,19 @@ class Fake_Sequence_Store implements Sequence_Store {
 
 class NumberAssignerTest extends TestCase {
 
+	public function test_invalid_saved_affixes_cannot_issue_a_different_id_or_consume_a_number() {
+		$store    = new Fake_Sequence_Store();
+		$assigner = new Number_Assigner( $store );
+		foreach ( array( array( 'prefix' => str_repeat( 'x', 65 ) ), array( 'suffix' => "Z\n" ), array( 'prefix' => array() ) ) as $settings ) {
+			$options = $this->options( $settings );
+			$this->assertNull( $assigner->preview( 55, $options ) );
+			$this->assertNull( $assigner->assign( 101, 55, $options ) );
+		}
+		$this->assertSame( 0, $store->lock_calls );
+		$this->assertSame( array(), $store->assigned );
+		$this->assertSame( array(), $store->high_water );
+	}
+
 	public function test_failed_assignment_preserves_the_next_number_and_free_list() {
 		$store = new class() extends Fake_Sequence_Store {
 			public function assign( $item_id, $metadatum_id, $value ) {

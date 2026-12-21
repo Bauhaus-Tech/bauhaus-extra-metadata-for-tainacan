@@ -22,6 +22,16 @@ defined( 'ABSPATH' ) || die( 'No script kiddies please!' );
  */
 class Sequence_Format {
 
+	/** Protect literal text from Tainacan's HTML filtering, including literal entity names. */
+	public static function to_storage( $value ) {
+		return strtr( $value, array( '&' => '&amp;', '<' => '&lt;', '>' => '&gt;' ) );
+	}
+
+	/** Undo exactly one layer, leaving other entities and literal markup alone. */
+	public static function from_storage( $value ) {
+		return is_string( $value ) ? strtr( $value, array( '&amp;' => '&', '&lt;' => '<', '&gt;' => '>' ) ) : $value;
+	}
+
 	/**
 	 * Composes a number into its display value.
 	 *
